@@ -1,0 +1,79 @@
+services:
+  mariadb:
+    image: mysql:8.0
+    environment:
+      MYSQL_USER: modulith
+      MYSQL_PASSWORD: modulith
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: modulith
+    command: ["--default-authentication-plugin=mysql_native_password"]
+    ports:
+      - "3306:3306"
+    volumes:
+      - mariadb_data:/var/lib/mysql
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+  sftp:
+    image: atmoz/sftp:latest
+    environment:
+      SFTP_USERS: "sdw:sdw:1001::upload,mx:mx:1002::upload,fide:fide:1003::upload"
+    volumes:
+      - ./data/sftp/inbound/sdw:/home/sdw/upload
+      - ./data/sftp/inbound/mx:/home/mx/upload
+      - ./data/sftp/inbound/fide:/home/fide/upload
+    ports:
+      - "2222:22"
+
+  ldap:
+    image: osixia/openldap:1.5.0
+    environment:
+      LDAP_ORGANISATION: "Example"
+      LDAP_DOMAIN: "example.org"
+      LDAP_ADMIN_PASSWORD: admin
+    ports:
+      - "389:389"
+
+  sdw-mock:
+    image: wiremock/wiremock:3.5.2
+    command: ["--verbose", "--port", "8088", "--root-dir", "/home/wiremock"]
+    volumes:
+      - ./mocks/sdw:/home/wiremock
+    ports:
+      - "8088:8088"
+
+volumes:
+  mariadb_data:
+  minio_data:

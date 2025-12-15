@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:activiti="http://activiti.org/bpmn"
+             targetNamespace="http://modulith/workflow2">
+    <process id="workflow2" name="Workflow2" isExecutable="true">
+        <startEvent id="startEvent">
+            <outgoing>flow_start_parse</outgoing>
+        </startEvent>
+        <serviceTask id="parseTask" name="Parse Trade Types" activiti:delegateExpression="${workflow2ParseDelegate}">
+            <incoming>flow_start_parse</incoming>
+            <outgoing>flow_parse_end</outgoing>
+        </serviceTask>
+        <endEvent id="endEvent">
+            <incoming>flow_parse_end</incoming>
+        </endEvent>
+        <sequenceFlow id="flow_start_parse" sourceRef="startEvent" targetRef="parseTask"/>
+        <sequenceFlow id="flow_parse_end" sourceRef="parseTask" targetRef="endEvent"/>
+    </process>
+</definitions>

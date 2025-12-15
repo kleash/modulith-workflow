@@ -1,0 +1,12 @@
+target/
+.idea/
+.vscode/
+*.iml
+*.log
+.DS_Store
+node_modules/
+frontend/dist/
+frontend/.angular/
+frontend/node_modules/
+.mvn/wrapper/maven-wrapper.jar
+logs/

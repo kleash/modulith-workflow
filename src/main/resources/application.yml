@@ -1,0 +1,111 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: modulith-workflow
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/modulith}
+    username: ${DB_USER:modulith}
+    password: ${DB_PASSWORD:modulith}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: none
+      naming:
+        physical-strategy: org.springframework.boot.orm.jpa.hibernate.SpringPhysicalNamingStrategy
+        implicit-strategy: org.springframework.boot.orm.jpa.hibernate.SpringImplicitNamingStrategy
+    properties:
+      hibernate:
+        format_sql: true
+    show-sql: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    consumer:
+      group-id: modulith-workflow
+      auto-offset-reset: earliest
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          secret-key: ${JWT_SECRET:dev-secret-key-1234567890}
+  activiti:
+    database-schema-update: true
+    database-type: mysql
+
+# Simplified topic config; see docs for schema
+kafka:
+  topics:
+    trades: ${MX_TRADES_TOPIC:mx.trades.v1}
+    acks: ${MX_TRADES_ACK_TOPIC:mx.trades.ack.v1}
+    dlq: ${MX_TRADES_DLQ_TOPIC:mx.trades.dlq.v1}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,logfile,env
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  level:
+    root: INFO
+    com.modulith.workflow: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%X{traceId}] [%t] %logger - %msg%n"
+
+workflow:
+  workflow1:
+    mode: ${WORKFLOW1_MODE:push}
+    sla-time: ${WORKFLOW1_SLA:08:00}
+    pull-cron: ${WORKFLOW1_PULL_CRON:0 0/5 * * * *}
+    inbound-path: ${WORKFLOW1_INBOUND:data/sftp/inbound/sdw}
+    outbound-path: ${WORKFLOW1_OUTBOUND:data/sftp/outbound/fide}
+    remote:
+      host: ${WORKFLOW1_SFTP_HOST:localhost}
+      port: ${WORKFLOW1_SFTP_PORT:2222}
+      user: ${WORKFLOW1_SFTP_USER:sdw}
+      password: ${WORKFLOW1_SFTP_PASSWORD:sdw}
+      path: ${WORKFLOW1_SFTP_PATH:/upload}
+  workflow2:
+    mode: ${WORKFLOW2_MODE:push}
+    pull-cron: ${WORKFLOW2_PULL_CRON:0 0/10 * * * *}
+    inbound-path: ${WORKFLOW2_INBOUND:data/sftp/inbound/mx}
+    remote:
+      host: ${WORKFLOW2_SFTP_HOST:localhost}
+      port: ${WORKFLOW2_SFTP_PORT:2222}
+      user: ${WORKFLOW2_SFTP_USER:mx}
+      password: ${WORKFLOW2_SFTP_PASSWORD:mx}
+      path: ${WORKFLOW2_SFTP_PATH:/upload}
+  workflow3:
+    mode: ${WORKFLOW3_MODE:push}
+    pull-cron: ${WORKFLOW3_PULL_CRON:0 0/2 * * * *}
+    inbound-path: ${WORKFLOW3_INBOUND:data/sftp/inbound/fide}
+    ack-timeout-seconds: ${WORKFLOW3_ACK_TIMEOUT_SECONDS:20}
+    remote:
+      host: ${WORKFLOW3_SFTP_HOST:localhost}
+      port: ${WORKFLOW3_SFTP_PORT:2222}
+      user: ${WORKFLOW3_SFTP_USER:fide}
+      password: ${WORKFLOW3_SFTP_PASSWORD:fide}
+      path: ${WORKFLOW3_SFTP_PATH:/upload}
+    fide-api:
+      base-url: ${FIDE_API_URL:http://localhost:8081}
+  s3:
+    endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+    access-key: ${MINIO_ACCESS_KEY:minioadmin}
+    secret-key: ${MINIO_SECRET_KEY:minioadmin}
+    bucket: ${MINIO_BUCKET:workflow-files}
+
+sdw:
+  base-url: ${SDW_BASE_URL:http://localhost:8088}
+
+frontend:
+  base-url: ${FRONTEND_URL:http://localhost:4200}

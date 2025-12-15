@@ -1,0 +1,15 @@
+{
+  "request": {
+    "method": "POST",
+    "urlPath": "/api/trade-types/bulk"
+  },
+  "response": {
+    "status": 200,
+    "jsonBody": {
+      "status": "OK"
+    },
+    "headers": {
+      "Content-Type": "application/json"
+    }
+  }
+}

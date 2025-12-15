@@ -1,0 +1,34 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: update
+      naming:
+        physical-strategy: org.springframework.boot.orm.jpa.hibernate.SpringPhysicalNamingStrategy
+        implicit-strategy: org.springframework.boot.orm.jpa.hibernate.SpringImplicitNamingStrategy
+  flyway:
+    enabled: false
+  activiti:
+    database-schema-update: true
+  kafka:
+    bootstrap-servers: localhost:29092
+    consumer:
+      group-id: modulith-workflow-test
+      auto-offset-reset: earliest
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          secret-key: test-secret-key
+sdw:
+  base-url: noop://sdw
+workflow:
+  s3:
+    endpoint: http://localhost:9000
+    access-key: minio
+    secret-key: minio123
+    bucket: test

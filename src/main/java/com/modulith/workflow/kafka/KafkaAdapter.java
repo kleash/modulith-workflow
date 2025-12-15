@@ -1,0 +1,81 @@
+package com.modulith.workflow.kafka;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.modulith.workflow.trade.service.TradeService;
+import com.modulith.workflow.trade.domain.TradeRecord;
+import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.retry.annotation.Backoff;
+import org.springframework.retry.annotation.Recover;
+import org.springframework.retry.annotation.Retryable;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.stereotype.Service;
+
+import java.util.HashMap;
+import java.util.Map;
+
+@Service
+@RequiredArgsConstructor
+public class KafkaAdapter {
+
+    private static final Logger log = LoggerFactory.getLogger(KafkaAdapter.class);
+    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final KafkaTopicsProperties topicsProperties;
+    private final TradeService tradeService;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Retryable(maxAttempts = 3, backoff = @Backoff(delay = 500, multiplier = 2))
+    public void sendTrade(TradeRecord record, Long fileId) {
+        try {
+            Map<String, Object> message = new HashMap<>();
+            message.put("tradeId", record.getTradeId());
+            message.put("typeCode", record.getTypeCode());
+            message.put("payload", record.getPayload());
+            message.put("fileId", fileId);
+            message.put("correlationId", record.getMxCorrelationId());
+            message.put("version", 1);
+            String body = objectMapper.writeValueAsString(message);
+            kafkaTemplate.send(topicsProperties.getTrades(), record.getTradeId(), body).get();
+            tradeService.markSent(record.getTradeId(), record.getMxCorrelationId());
+            log.info("Sent trade {} to topic {}", record.getTradeId(), topicsProperties.getTrades());
+        } catch (Exception e) {
+            sendToDlq(record.getTradeId(), record.getPayload(), e.getMessage());
+            throw new IllegalStateException("Unable to send trade", e);
+        }
+    }
+
+    @Recover
+    public void recoverSend(Exception e, TradeRecord record, Long fileId) {
+        sendToDlq(record.getTradeId(), record.getPayload(), e.getMessage());
+    }
+
+    @KafkaListener(topics = "#{@kafkaTopicsProperties.acks}", groupId = "modulith-workflow")
+    public void onAck(String message) {
+        try {
+            JsonNode json = objectMapper.readTree(message);
+            String correlationId = json.get("correlationId").asText();
+            String status = json.get("status").asText();
+            String detail = json.has("message") ? json.get("message").asText() : null;
+            tradeService.handleAck(correlationId, status, detail);
+            log.info("Received ack for correlation {} status {}", correlationId, status);
+        } catch (Exception e) {
+            log.error("Failed to process ack message {}", message, e);
+            sendToDlq("ack-processing", message, e.getMessage());
+        }
+    }
+
+    private void sendToDlq(String key, Object payload, String error) {
+        try {
+            Map<String, Object> dlqMessage = new HashMap<>();
+            dlqMessage.put("payload", payload);
+            dlqMessage.put("error", error);
+            String body = objectMapper.writeValueAsString(dlqMessage);
+            kafkaTemplate.send(topicsProperties.getDlq(), key, body);
+        } catch (Exception ex) {
+            log.error("Failed to send to DLQ", ex);
+        }
+    }
+}
