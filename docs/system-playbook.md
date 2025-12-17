@@ -20,6 +20,9 @@ Platform to orchestrate three file-driven workflows using Spring Boot Modulith w
   - Dashboard lists workflow instances, inbox/outbox files, trade lifecycle (filters), alert list with severity; per-workflow summaries with processed/failed/ACK counters.  
   - Alert persisted in DB, optional webhook/email integration stub.  
   - Health endpoints and metrics exposed; correlation IDs propagated.
+- Operational recovery & resiliency (design defined, implementation pending)  
+  - Manual retry/replay/resume per stage with idempotent attempts, artifact download across stages, manual ACK/response injection, repair/patch workflows, pause/resume/force-complete controls with RBAC and audit.  
+  - See `docs/ops/resiliency-and-manual-recovery.md` for the failure surface map, API contracts, data model additions, runbooks, and milestone plan.
 - Security  
   - LDAP-backed auth, JWT for APIs; per-module method security; audit trail of actions.  
   - Configurable roles: ops, viewer, admin.
@@ -32,7 +35,7 @@ Platform to orchestrate three file-driven workflows using Spring Boot Modulith w
 - `kafka-messaging`: Kafka producer/consumer adapters, topic config, DLQ handling.
 - `trade`: domain for trade types and trades, repositories, services, validation.
 - `alerts`: alert domain, persistence, notifier ports (email/webhook stub), SLA evaluator.
-- `workflows`: orchestrations for W1/W2/W3, mappers, transformers, SLA timers, idempotency keys.
+- `workflows`: orchestrations for W1/W2/W3, mappers, transformers, SLA timers, idempotency keys. Each workflow is isolated in its own subpackage (`workflows.w1`, `workflows.w2`, `workflows.w3`) including its own ops controller and recovery logic to avoid cross-workflow coupling.
 - `api`: REST controllers (monitoring, admin, acknowledgments), DTOs, exception handlers, OpenAPI config.
 - `ui`: Angular app (separate `frontend/`).
 
@@ -59,6 +62,7 @@ Platform to orchestrate three file-driven workflows using Spring Boot Modulith w
 - `alert` (id, type, severity, message, context json, created_at, resolved_at, status).  
 - `audit_event` (id, actor, action, target_type, target_id, metadata json, created_at).
 - Flyway migrations in `src/main/resources/db/migration`; ERD kept in docs with Mermaid; versioned schema, zero-downtime friendly (add columns, backfill, remove).
+- Planned additions (not yet implemented) for manual recovery: attempt-aware workflow instance state, artifact index, manual action audit with approvals, retry job queue, ack overrides, and repair patch history as defined in `docs/ops/resiliency-and-manual-recovery.md`.
 
 ERD:
 ```mermaid
@@ -126,6 +130,7 @@ erDiagram
   - `POST /api/alerts/{id}/resolve` resolve alert.  
   - `GET /api/alerts` list alerts.  
   - Standard error model: `{timestamp, traceId, errorCode, message, details}`.
+  - Planned per-workflow ops controllers: `/ops/workflow1/**`, `/ops/workflow2/**`, `/ops/workflow3/**` with stage-specific retry/repair/ack/export endpoints (see `docs/ops/resiliency-and-manual-recovery.md`). These controllers live alongside each workflow in dedicated subpackages to allow workflow-specific logic and guardrails.
 - **Kafka**  
   - `mx.trades.v1` (outgoing trades to MX) schema `{tradeId, typeCode, payload, fileId, correlationId, version}`.  
   - `mx.trades.ack.v1` (acks from MX) schema `{correlationId, status, message, version}`; correlationId ties to tradeId.  
@@ -215,6 +220,7 @@ sequenceDiagram
 - Metrics: per-workflow counts, latency, SLA breach count, SFTP errors, Kafka retries, SDW failures, queue depth gauges. Exposed via Micrometer/Prometheus.  
 - Health checks: `/actuator/health`, `/actuator/metrics`, `/actuator/logfile` secured; readiness includes DB/Kafka/MinIO/SFTP connectivity tests.  
 - Audit trail stored in `audit_event` via AOP around API and key service methods.
+- Upcoming resiliency metrics and alerts for stuck states, DLQ backlog, ACK timeout rates, and manual recovery activity are specified in `docs/ops/resiliency-and-manual-recovery.md`.
 
 ## 9. Security & Config
 - LDAP authentication with JWT issued on login; role-based access (admin/ops/viewer).  
@@ -230,6 +236,7 @@ sequenceDiagram
 - Selenium E2E hitting running app + Angular, covering dashboard visibility, workflow happy paths, alert display.  
 - Test data seeded via `scripts/seed.sh`; deterministic demo fixtures.  
 - Jacoco gate on `mvn verify` enforces ≥70% instruction coverage; controller/delegate/ingestion and SDW/SFTP client unit tests keep baseline green.
+- Additional tests for manual retry/replay/repair/ack flows, RBAC on ops APIs, DLQ re-drive, and artifact download/audit are planned per `docs/ops/resiliency-and-manual-recovery.md`.
 - CI pipeline: `./scripts/test.sh` (unit+integration) and `./scripts/test-e2e.sh` (Selenium).
 
 ## 11. Ops Scripts & Runbooks
@@ -239,6 +246,8 @@ sequenceDiagram
 - `scripts/seed.sh`: load sample trade types, users, configs.  
 - `scripts/demo.sh`: simulate SDW file arrival, MX trade types, Fide trade file, observe workflow 3 acks and SLA alert scenario (auto Kafka ACKs).  
 - Runbook: troubleshoot connectivity (DB/Kafka/MinIO/SFTP), log locations, config overrides, SLA/ack-timeout handling.
+- Operational recovery runbooks (manual retries, ACK injection, repair/replay, artifact download) live in `docs/ops/resiliency-and-manual-recovery.md`; scripts `seed.sh`/`demo.sh` will be extended to exercise recovery scenarios.
+- Resiliency implementation tracker mapping blueprint items to code/tests/acceptance lives at `docs/ops/implementation-tracker.md` and must be updated as milestones are delivered.
 
 ## 12. Contribution Rules
 - Any feature/bugfix must update: Feature list, Architecture (if modules change), Data model (ERD + migration), Workflow definitions, Interfaces (API/Kafka), Testing strategy notes, Changelog section in this doc.  
@@ -277,6 +286,7 @@ sequenceDiagram
   - [ ] Implement demo script showcasing all workflows and SLA alert.  
   - [ ] Final doc pass (ERD, sequence diagrams, changelog).  
   - Acceptance: `./scripts/demo.sh` runs end-to-end; docs updated.
+- Operational Recovery Milestones (design only, not yet implemented): see `docs/ops/resiliency-and-manual-recovery.md` (M1–M7 covering stage model, archive/replay, artifact APIs, manual ACK, repair/replay, ops UI, and security/tests).
 
 ## 14. Change Log
 - v0.1: Playbook created; milestones defined; architecture decided (push via ingress container, pull via scheduler; SLA via boundary timer; MX ack via Kafka response topic).
@@ -284,3 +294,5 @@ sequenceDiagram
 - v0.3 (current): Workflow1 services/delegates refactored, SLA watchdog and tests added, test profile/auth defaults, Selenium smoke aligned with permissive test security.
 - v0.4: Workflow2 parsing/archival/idempotency shipped with counts and alerts; Workflow3 SDW enrichment + Kafka send/ack + DLQ/timeout with Fide ack; dashboard shows statuses/filters; integration tests for W2/W3 using Testcontainers.
 - v0.5: SDW HTTP client with configurable base URL, workflow status summaries API/UI refresh, Jacoco 70% coverage gate with new controller/ingestion/scheduler unit tests, demo script auto-ACKs and MySQL script fixes.
+- v0.6: Added operational recovery/resiliency blueprint, failure surface map, API and data model plan in `docs/ops/resiliency-and-manual-recovery.md` (implementation pending).
+- v0.7: Added top-level `README.md` with quickstart, workflow summaries, and pointers to canonical docs.
