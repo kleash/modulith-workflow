@@ -12,7 +12,7 @@ Platform to orchestrate three file-driven workflows using Spring Boot Modulith w
   - Receive MX trade-type file (push/pull configurable); parse to trade types table; raw file archived in S3 with record counts.  
   - Parsing failures generate alert; partial failures recorded per record; UI shows parse status and processed/failed counts; `/api/workflows/status` surfaces processed/failed totals.  
   - Idempotent on fileId/checksum; duplicate types upserted safely; receipt updated once parsed and archived in S3.
-- Workflow 3: Fide file ➜ validate vs MX ➜ SDW enrichment ➜ send to MX via Kafka ➜ wait ack ➜ ack to Fide API  
+- Workflow 3: Fide file ➜ validate vs MX ➜ SDW enrichment over Kafka ➜ send trades to Murex over Kafka ➜ async acks ➜ batch export to Fide via SFTP  
   - Dynamically scheduled polling for Fide SFTP; per-file receipts tracked and archived to S3.  
   - Trades requiring missing types trigger SDW request/enrichment (HTTP POST to SDW mock); failures alert; success enriches and forwards to MX Kafka with DLQ fallback.  
   - MX acks via Kafka response topic with correlationId; ack coordinator finalizes when all acks received (timeout + alert) then calls Fide HTTP API; statuses visible per trade/file.
@@ -111,7 +111,7 @@ erDiagram
 ## 5. Workflow Definitions (Stage Orchestration)
 - **Workflow 1**: Scheduled poll (or push folder scan) detects inbound SDW file → ingest + store raw to S3 → SLA check in poll stage raises alert if none by configured time → transform → send to Fide SFTP with retries. Idempotent via checksum/status guards on `file_receipt`.
 - **Workflow 2**: Poll/push detection → ingest + archive raw → parse file into trade types with processed/failed counts → alert on parse failure or partials; idempotent on checksum + status.
-- **Workflow 3**: Poll Fide SFTP → ingest + archive → parse trades, request missing types from SDW, create `TradeRecord`s → send trades to MX Kafka with retry/DLQ → Kafka ack listener updates `TradeRecord`s; ack coordinator finalizes when all trades acked (or times out) and calls Fide HTTP ack API.
+- **Workflow 3**: Poll Fide SFTP → ingest + archive → parse trades, request missing types from SDW via Kafka (bulk or per-type) → create `TradeRecord`s idempotently → send ready trades to Murex Kafka with retry/DLQ → Kafka ack listener updates trades (bulk/single) and timeouts handled by coordinator → batch/export ACKed trades to Fide outbound SFTP with cutoff allowing partial export; idempotent per trade/file.
 - Retries: exponential backoff (Spring Retry) with max attempts; DLQ on Kafka; send/store stages are retried; alerts emitted on exhaust/timeout.
 - SLA guard: Workflow1 poller emits CRITICAL alert if no SDW file by SLA. Workflow3 ack coordinator raises WARNING on ack timeout and marks pending trades failed.
 
@@ -173,24 +173,25 @@ sequenceDiagram
     App-->>App: Status + alert on error
 ```
 
-### Workflow 3 Backend
+### Workflow 3 Backend (async)
 ```mermaid
 sequenceDiagram
     participant Scheduler
-    participant FideSFTP
+    participant FideSFTP as Fide SFTP (in)
     participant App
     participant MinIO
-    participant SDW
-    participant Kafka
+    participant SDW as SDW/SDWT Kafka
+    participant Murex as Murex Kafka
+    participant FideOut as Fide SFTP (out)
     Scheduler->>App: Trigger poll
     App->>FideSFTP: Fetch file
     App->>MinIO: Store raw
-    App->>App: Parse trades
-    App->>SDW: POST /api/trade-types/bulk for missing types
-    SDW-->>App: Types (or failure alert/timeout)
-    App->>Kafka: Produce trades (mx.trades.v1)
-    Kafka-->>App: Ack messages (mx.trades.ack.v1)
-    App->>FideSFTP: Ack via API
+    App->>App: Parse trades + create TradeRecords
+    App->>SDW: Kafka type requests (missing types)
+    SDW-->>App: Kafka type responses (bulk/single)
+    App->>Murex: Kafka trades (ready types)
+    Murex-->>App: Kafka acks (bulk/single)
+    App->>FideOut: Export ACKed trades as file (cutoff allows partial)
     App-->>App: Update statuses/alerts
 ```
 

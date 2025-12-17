@@ -42,10 +42,12 @@ public class Workflow3Orchestrator {
             if (!FileStatus.STORED.equals(receipt.getStatus())) {
                 fileStorageStage.store(receipt, file, "workflow3/raw");
             }
-            if (FileStatus.ACKED.equals(receipt.getStatus())) {
+            if (FileStatus.EXPORTED.equals(receipt.getStatus())) {
                 return;
             }
-            if (!FileStatus.ACK_PENDING.equals(receipt.getStatus())) {
+            if (!FileStatus.TRADES_READY.equals(receipt.getStatus())
+                    && !FileStatus.AWAITING_ACKS.equals(receipt.getStatus())
+                    && !FileStatus.PARTIAL_EXPORTED.equals(receipt.getStatus())) {
                 workflow3Service.parseAndPrepare(receipt.getId(), file.toString());
             }
             workflow3SendStage.sendTrades(receipt.getId());

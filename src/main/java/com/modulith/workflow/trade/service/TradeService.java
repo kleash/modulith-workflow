@@ -13,9 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -44,26 +42,79 @@ public class TradeService {
     }
 
     @Transactional
-    public TradeRecord createTradeRecord(String tradeId, String typeCode, String payload, FileReceipt fileReceipt) {
+    public TradeRecord createTradeRecord(String tradeId,
+                                         String typeCode,
+                                         String payload,
+                                         FileReceipt fileReceipt,
+                                         boolean typeReady,
+                                         String typeRequestId) {
         Optional<TradeRecord> existing = tradeRecordRepository.findByTradeId(tradeId);
         if (existing.isPresent()) {
-            return existing.get();
+            TradeRecord record = existing.get();
+            if (typeReady && (record.getStatus() == TradeStatus.TYPE_PENDING || record.getStatus() == TradeStatus.TYPE_REQUESTED)) {
+                record.setStatus(TradeStatus.TYPE_READY);
+            }
+            if (record.getFileReceipt() == null) {
+                record.setFileReceipt(fileReceipt);
+            }
+            return record;
         }
         TradeRecord record = TradeRecord.builder()
                 .tradeId(tradeId)
                 .typeCode(typeCode)
                 .payload(payload)
-                .status(TradeStatus.PENDING_ENRICHMENT)
+                .status(typeReady ? TradeStatus.TYPE_READY : TradeStatus.TYPE_PENDING)
                 .fileReceipt(fileReceipt)
                 .mxCorrelationId(tradeId)
+                .typeRequestId(typeRequestId)
                 .build();
         return tradeRecordRepository.save(record);
     }
 
     @Transactional
-    public void markSent(String tradeId, String correlationId) {
+    public void markTypeRequested(String typeCode, String requestId) {
+        tradeRecordRepository.findByTypeCodeAndStatusIn(
+                        typeCode,
+                        List.of(TradeStatus.TYPE_PENDING, TradeStatus.TYPE_REQUESTED))
+                .forEach(record -> {
+                    record.setTypeRequestId(requestId);
+                    record.setStatus(TradeStatus.TYPE_REQUESTED);
+                });
+    }
+
+    @Transactional
+    public Set<Long> markTypeReady(String typeCode, String requestId) {
+        Set<Long> fileIds = new HashSet<>();
+        tradeRecordRepository.findByTypeCodeAndStatusIn(
+                        typeCode,
+                        List.of(TradeStatus.TYPE_PENDING, TradeStatus.TYPE_REQUESTED, TradeStatus.MUREX_FAILED))
+                .forEach(record -> {
+                    record.setStatus(TradeStatus.TYPE_READY);
+                    record.setTypeRequestId(requestId);
+                    record.setLastError(null);
+                    if (record.getFileReceipt() != null) {
+                        fileIds.add(record.getFileReceipt().getId());
+                    }
+                });
+        return fileIds;
+    }
+
+    @Transactional
+    public void markTypeFailed(String typeCode, String message) {
+        tradeRecordRepository.findByTypeCodeAndStatusIn(
+                        typeCode,
+                        List.of(TradeStatus.TYPE_PENDING, TradeStatus.TYPE_REQUESTED))
+                .forEach(record -> {
+                    record.setStatus(TradeStatus.MUREX_FAILED);
+                    record.setLastError(message);
+                    record.setStatusMessage(message);
+                });
+    }
+
+    @Transactional
+    public void markSentToMurex(String tradeId, String correlationId) {
         tradeRecordRepository.findByTradeId(tradeId).ifPresent(record -> {
-            record.setStatus(TradeStatus.SENT);
+            record.setStatus(TradeStatus.SENT_MUREX);
             record.setSentAt(Instant.now());
             record.setMxCorrelationId(correlationId);
         });
@@ -72,19 +123,32 @@ public class TradeService {
     @Transactional
     public TradeRecord handleAck(String correlationId, String status, String message) {
         return tradeRecordRepository.findByMxCorrelationId(correlationId).map(record -> {
-            if ("ACK".equalsIgnoreCase(status) || "OK".equalsIgnoreCase(status)) {
-                record.setStatus(TradeStatus.ACKED);
+            boolean ack = "ACK".equalsIgnoreCase(status) || "OK".equalsIgnoreCase(status);
+            if (ack) {
+                record.setStatus(TradeStatus.MUREX_ACKED);
+                record.setLastError(null);
             } else {
-                record.setStatus(TradeStatus.FAILED);
+                record.setStatus(TradeStatus.MUREX_FAILED);
+                record.setLastError(message);
             }
             record.setStatusMessage(message);
             record.setAckedAt(Instant.now());
-            // Touch association so the file id remains accessible after the transaction ends
             if (record.getFileReceipt() != null) {
                 record.getFileReceipt().getId();
             }
             return record;
         }).orElse(null);
+    }
+
+    @Transactional
+    public void markExported(List<TradeRecord> trades, String batchId) {
+        Instant now = Instant.now();
+        trades.forEach(record -> {
+            record.setExportedAt(now);
+            record.setExportBatchId(batchId);
+            record.setStatus(TradeStatus.EXPORTED);
+        });
+        tradeRecordRepository.saveAll(trades);
     }
 
     @Transactional(readOnly = true)
@@ -115,8 +179,9 @@ public class TradeService {
     @Transactional
     public void markFailed(String tradeId, String reason) {
         tradeRecordRepository.findByTradeId(tradeId).ifPresent(record -> {
-            record.setStatus(TradeStatus.FAILED);
+            record.setStatus(TradeStatus.MUREX_FAILED);
             record.setStatusMessage(reason);
+            record.setLastError(reason);
         });
     }
 }

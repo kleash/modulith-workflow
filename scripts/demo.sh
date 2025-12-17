@@ -33,12 +33,20 @@ if [ -n "$COMPOSE_CMD" ]; then
   KAFKA_CONTAINER="$($COMPOSE_CMD ps -q kafka || true)"
 fi
 if [ -n "$KAFKA_CONTAINER" ]; then
-  echo "[demo] Sending ACKs for Workflow3 trades via Kafka (${KAFKA_CONTAINER})..."
+  echo "[demo] Sending SDW type responses and Murex ACKs for Workflow3 via Kafka (${KAFKA_CONTAINER})..."
   TRADE_IDS=()
-  while IFS=, read -r id _; do
+  TYPE_CODES=()
+  while IFS=, read -r id type _; do
     [ -z "$id" ] && continue
     TRADE_IDS+=("$id")
+    TYPE_CODES+=("$type")
   done < samples/workflow3_fide.csv
+
+  {
+    for type in "${TYPE_CODES[@]}"; do
+      printf '{"typeCode":"%s","status":"OK","description":"demo"}\n' "$type"
+    done
+  } | docker exec -i "$KAFKA_CONTAINER" kafka-console-producer --bootstrap-server localhost:9092 --topic sdw.trade-types.response.v1 >/dev/null
 
   {
     for id in "${TRADE_IDS[@]}"; do

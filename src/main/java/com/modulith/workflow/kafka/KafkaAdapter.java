@@ -41,7 +41,7 @@ public class KafkaAdapter {
             message.put("version", 1);
             String body = objectMapper.writeValueAsString(message);
             kafkaTemplate.send(topicsProperties.getTrades(), record.getTradeId(), body).get();
-            tradeService.markSent(record.getTradeId(), record.getMxCorrelationId());
+            tradeService.markSentToMurex(record.getTradeId(), record.getMxCorrelationId());
             log.info("Sent trade {} to topic {}", record.getTradeId(), topicsProperties.getTrades());
         } catch (Exception e) {
             sendToDlq(record.getTradeId(), record.getPayload(), e.getMessage());
@@ -58,7 +58,11 @@ public class KafkaAdapter {
     public void onAck(String message) {
         try {
             JsonNode json = objectMapper.readTree(message);
-            if (json.isArray()) {
+            if (json.has("acks") && json.get("acks").isArray()) {
+                for (JsonNode node : json.get("acks")) {
+                    dispatchAck(node);
+                }
+            } else if (json.isArray()) {
                 for (JsonNode node : json) {
                     dispatchAck(node);
                 }
@@ -86,6 +90,7 @@ public class KafkaAdapter {
     private void sendToDlq(String key, Object payload, String error) {
         try {
             Map<String, Object> dlqMessage = new HashMap<>();
+            dlqMessage.put("origin", "murex");
             dlqMessage.put("payload", payload);
             dlqMessage.put("error", error);
             String body = objectMapper.writeValueAsString(dlqMessage);

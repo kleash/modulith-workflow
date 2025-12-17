@@ -44,6 +44,13 @@ public class TradeRecord {
     private Instant ackedAt;
     private String mxCorrelationId;
     private String statusMessage;
+    private String typeRequestId;
+    private Instant exportedAt;
+    private String exportBatchId;
+    private String lastError;
+
+    @Version
+    private Long version;
 
     @JsonProperty("fileId")
     public Long getFileId() {

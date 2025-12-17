@@ -9,17 +9,19 @@ import com.modulith.workflow.workflows.config.WorkflowProperties;
 import com.modulith.workflow.workflows.domain.FileReceipt;
 import com.modulith.workflow.workflows.domain.FileStatus;
 import com.modulith.workflow.workflows.repository.FileReceiptRepository;
-import com.modulith.workflow.workflows.service.Workflow3Service;
+import com.modulith.workflow.workflows.service.Workflow3ExportStage;
+import com.modulith.workflow.workflows.service.Workflow3TypeRequestService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.util.Map;
 import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -33,7 +35,9 @@ class Workflow3AckCoordinatorTest {
     @Mock
     private FileReceiptRepository fileReceiptRepository;
     @Mock
-    private Workflow3Service workflow3Service;
+    private Workflow3ExportStage exportStage;
+    @Mock
+    private Workflow3TypeRequestService typeRequestService;
     @Mock
     private AlertService alertService;
 
@@ -42,29 +46,52 @@ class Workflow3AckCoordinatorTest {
     @BeforeEach
     void setUp() {
         WorkflowProperties properties = new WorkflowProperties();
-        coordinator = new Workflow3AckCoordinator(tradeService, tradeRecordRepository, fileReceiptRepository, workflow3Service, alertService, properties);
+        coordinator = new Workflow3AckCoordinator(tradeService, tradeRecordRepository, fileReceiptRepository, exportStage, typeRequestService, alertService, properties);
     }
 
     @Test
-    void handleAckFinalizesWhenAllAcked() {
+    void handleAckUpdatesCountersAndExports() {
         FileReceipt receipt = FileReceipt.builder()
                 .id(1L)
                 .recordsProcessed(1)
-                .status(FileStatus.ACK_PENDING)
+                .status(FileStatus.AWAITING_ACKS)
+                .recordsExported(0)
                 .build();
         TradeRecord record = TradeRecord.builder()
                 .tradeId("T1")
-                .status(TradeStatus.ACKED)
+                .status(TradeStatus.MUREX_ACKED)
                 .fileReceipt(receipt)
                 .build();
 
         when(tradeService.handleAck("c1", "ACK", null)).thenReturn(record);
         when(fileReceiptRepository.findById(1L)).thenReturn(Optional.of(receipt));
-        when(tradeRecordRepository.countByFileReceipt_IdAndStatus(1L, TradeStatus.ACKED)).thenReturn(1L);
-        when(workflow3Service.buildAckPayload(1L)).thenReturn(Map.of("fileId", 1L));
+        when(tradeRecordRepository.countByFileReceipt_IdAndStatusIn(eq(1L), any())).thenReturn(1L);
 
         coordinator.handleAck("c1", "ACK", null);
 
-        verify(workflow3Service).sendAckToFide(1L, Map.of("fileId", 1L));
+        verify(exportStage).tryExport(1L);
+        verify(fileReceiptRepository).save(receipt);
+    }
+
+    @Test
+    void nackCreatesAlert() {
+        FileReceipt receipt = FileReceipt.builder()
+                .id(2L)
+                .recordsProcessed(1)
+                .status(FileStatus.AWAITING_ACKS)
+                .correlationId("corr-nack")
+                .build();
+        TradeRecord record = TradeRecord.builder()
+                .tradeId("T-nack")
+                .status(TradeStatus.MUREX_FAILED)
+                .fileReceipt(receipt)
+                .build();
+        when(tradeService.handleAck("c2", "NACK", "bad")).thenReturn(record);
+        when(fileReceiptRepository.findById(2L)).thenReturn(Optional.of(receipt));
+        when(tradeRecordRepository.countByFileReceipt_IdAndStatusIn(eq(2L), any())).thenReturn(0L);
+
+        coordinator.handleAck("c2", "NACK", "bad");
+
+        verify(alertService).createAlert(eq("WORKFLOW3_ACK_FAILED"), any(), contains("T-nack"), eq("corr-nack"), any());
     }
 }

@@ -13,4 +13,6 @@ public class KafkaTopicsProperties {
     private String trades;
     private String acks;
     private String dlq;
+    private String sdwRequests;
+    private String sdwResponses;
 }

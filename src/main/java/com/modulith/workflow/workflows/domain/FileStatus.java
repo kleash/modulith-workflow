@@ -9,5 +9,10 @@ public enum FileStatus {
     ACK_PENDING,
     ACKED,
     FAILED,
-    SLA_BREACHED
+    SLA_BREACHED,
+    TRADES_READY,
+    AWAITING_ACKS,
+    EXPORT_PENDING,
+    EXPORTED,
+    PARTIAL_EXPORTED
 }

@@ -43,4 +43,17 @@ public class FileReceipt {
     private Integer recordsProcessed = 0;
     @Builder.Default
     private Integer recordsFailed = 0;
+    @Builder.Default
+    private Integer recordsSent = 0;
+    @Builder.Default
+    private Integer recordsAcked = 0;
+    @Builder.Default
+    private Integer recordsExported = 0;
+    private Instant exportedAt;
+    private String exportFileName;
+    private String exportCorrelationId;
+    private String exportError;
+
+    @Version
+    private Long version;
 }

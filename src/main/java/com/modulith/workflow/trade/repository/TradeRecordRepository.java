@@ -15,4 +15,7 @@ public interface TradeRecordRepository extends JpaRepository<TradeRecord, Long> 
     List<TradeRecord> findByMxCorrelationIdIn(Iterable<String> correlationIds);
     List<TradeRecord> findByFileReceipt_Id(Long fileId);
     long countByFileReceipt_IdAndStatus(Long fileId, TradeStatus status);
+    List<TradeRecord> findByFileReceipt_IdAndStatusIn(Long fileId, Iterable<TradeStatus> statuses);
+    List<TradeRecord> findByTypeCodeAndStatusIn(String typeCode, Iterable<TradeStatus> statuses);
+    long countByFileReceipt_IdAndStatusIn(Long fileId, Iterable<TradeStatus> statuses);
 }

@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Set;
 
 @Component
 @RequiredArgsConstructor
@@ -23,14 +24,18 @@ public class Workflow3SendStage {
     public void sendTrades(Long fileId) {
         FileReceipt receipt = fileReceiptRepository.findById(fileId)
                 .orElseThrow(() -> new IllegalArgumentException("File receipt not found " + fileId));
-        List<TradeRecord> records = tradeRecordRepository.findByFileReceipt_Id(fileId);
-        for (TradeRecord record : records) {
-            if (TradeStatus.ACKED.equals(record.getStatus()) || TradeStatus.SENT.equals(record.getStatus())) {
-                continue;
-            }
+        List<TradeRecord> ready = tradeRecordRepository.findByFileReceipt_IdAndStatusIn(
+                fileId, Set.of(TradeStatus.TYPE_READY));
+        if (ready.isEmpty()) {
+            return;
+        }
+        for (TradeRecord record : ready) {
             kafkaAdapter.sendTrade(record, fileId);
         }
-        receipt.setStatus(FileStatus.ACK_PENDING);
+        receipt.setRecordsSent(receipt.getRecordsSent() + ready.size());
+        if (!FileStatus.PARTIAL_EXPORTED.equals(receipt.getStatus()) && !FileStatus.EXPORTED.equals(receipt.getStatus())) {
+            receipt.setStatus(FileStatus.AWAITING_ACKS);
+        }
         fileReceiptRepository.save(receipt);
     }
 }

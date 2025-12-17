@@ -10,7 +10,8 @@ import com.modulith.workflow.workflows.config.WorkflowProperties;
 import com.modulith.workflow.workflows.domain.FileReceipt;
 import com.modulith.workflow.workflows.domain.FileStatus;
 import com.modulith.workflow.workflows.repository.FileReceiptRepository;
-import com.modulith.workflow.workflows.service.Workflow3Service;
+import com.modulith.workflow.workflows.service.Workflow3ExportStage;
+import com.modulith.workflow.workflows.service.Workflow3TypeRequestService;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,7 +20,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Instant;
 import java.util.Comparator;
-import java.util.Map;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -31,7 +32,8 @@ public class Workflow3AckCoordinator {
     private final TradeService tradeService;
     private final TradeRecordRepository tradeRecordRepository;
     private final FileReceiptRepository fileReceiptRepository;
-    private final Workflow3Service workflow3Service;
+    private final Workflow3ExportStage exportStage;
+    private final Workflow3TypeRequestService typeRequestService;
     private final AlertService alertService;
     private final WorkflowProperties properties;
 
@@ -43,44 +45,44 @@ public class Workflow3AckCoordinator {
         }
         Long fileId = record.getFileReceipt().getId();
         if (!"ACK".equalsIgnoreCase(status) && !"OK".equalsIgnoreCase(status)) {
-            fileReceiptRepository.findById(fileId).ifPresent(receipt -> {
-                receipt.setStatus(FileStatus.FAILED);
-                receipt.setError("MX nack for trade " + record.getTradeId());
-                fileReceiptRepository.save(receipt);
-                alertService.createAlert(
-                        "WORKFLOW3_ACK_FAILED",
-                        AlertSeverity.CRITICAL,
-                        "MX returned failure for " + record.getTradeId(),
-                        receipt.getCorrelationId(),
-                        "workflow3");
-            });
+            alertService.createAlert(
+                    "WORKFLOW3_ACK_FAILED",
+                    AlertSeverity.CRITICAL,
+                    "Murex returned failure for " + record.getTradeId(),
+                    record.getFileReceipt().getCorrelationId(),
+                    "workflow3");
         }
-        tryFinalize(fileId);
+        updateFileCounters(fileId);
+        exportStage.tryExport(fileId);
     }
 
     @Scheduled(fixedDelayString = "PT15S")
     public void scanPendingAcks() {
-        fileReceiptRepository.findByStatus(FileStatus.ACK_PENDING)
+        fileReceiptRepository.findAll().stream()
+                .filter(receipt -> receipt.getStatus() == FileStatus.AWAITING_ACKS
+                        || receipt.getStatus() == FileStatus.PARTIAL_EXPORTED
+                        || receipt.getStatus() == FileStatus.EXPORT_PENDING)
                 .forEach(receipt -> {
-                    tryFinalize(receipt.getId());
                     checkTimeout(receipt);
+                    updateFileCounters(receipt.getId());
+                    exportStage.tryExport(receipt.getId());
                 });
+        typeRequestService.timeoutPendingRequests();
     }
 
-    private void tryFinalize(Long fileId) {
+    private void updateFileCounters(Long fileId) {
         FileReceipt receipt = fileReceiptRepository.findById(fileId).orElse(null);
-        if (receipt == null || FileStatus.ACKED.equals(receipt.getStatus()) || FileStatus.FAILED.equals(receipt.getStatus())) {
+        if (receipt == null) {
             return;
         }
         int expected = Optional.ofNullable(receipt.getRecordsProcessed()).orElse(0);
-        if (expected <= 0) {
-            return;
+        List<TradeStatus> ackedStatuses = List.of(TradeStatus.MUREX_ACKED, TradeStatus.EXPORTED);
+        long acked = tradeRecordRepository.countByFileReceipt_IdAndStatusIn(fileId, ackedStatuses);
+        receipt.setRecordsAcked((int) acked);
+        if (expected > 0 && acked >= expected && receipt.getRecordsExported() < expected) {
+            receipt.setStatus(FileStatus.EXPORT_PENDING);
         }
-        long acked = tradeRecordRepository.countByFileReceipt_IdAndStatus(fileId, TradeStatus.ACKED);
-        if (acked == expected) {
-            Map<String, Object> payload = workflow3Service.buildAckPayload(fileId);
-            workflow3Service.sendAckToFide(fileId, payload);
-        }
+        fileReceiptRepository.save(receipt);
     }
 
     private void checkTimeout(FileReceipt receipt) {
@@ -95,13 +97,14 @@ public class Workflow3AckCoordinator {
                 .filter(Objects::nonNull)
                 .min(Comparator.naturalOrder())
                 .orElse(receipt.getReceivedAt());
-        if (oldestSend != null && oldestSend.isBefore(cutoff) && FileStatus.ACK_PENDING.equals(receipt.getStatus())) {
-            receipt.setStatus(FileStatus.FAILED);
-            receipt.setError("Ack timeout after " + timeoutSeconds + "s");
-            fileReceiptRepository.save(receipt);
+        if (oldestSend != null && oldestSend.isBefore(cutoff)
+                && (FileStatus.AWAITING_ACKS.equals(receipt.getStatus()) || FileStatus.EXPORT_PENDING.equals(receipt.getStatus()))) {
             records.stream()
-                    .filter(r -> !TradeStatus.ACKED.equals(r.getStatus()))
+                    .filter(r -> r.getStatus() == TradeStatus.SENT_MUREX)
                     .forEach(r -> tradeService.markFailed(r.getTradeId(), "Ack timeout"));
+            receipt.setError("Ack timeout after " + timeoutSeconds + "s");
+            receipt.setStatus(FileStatus.PARTIAL_EXPORTED);
+            fileReceiptRepository.save(receipt);
             alertService.createAlert(
                     "WORKFLOW3_ACK_TIMEOUT",
                     AlertSeverity.WARNING,

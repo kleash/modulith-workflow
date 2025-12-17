@@ -31,6 +31,9 @@ public class WorkflowProperties {
     public static class Workflow3Config extends WorkflowConfig {
         private FideApi fideApi = new FideApi();
         private Integer ackTimeoutSeconds = 20;
+        private Integer typeRequestTimeoutSeconds = 30;
+        private Integer exportCutoffSeconds = 60;
+        private Remote exportRemote = new Remote();
     }
 
     @Getter

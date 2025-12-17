@@ -40,16 +40,26 @@ public class WorkflowMonitorService {
     }
 
     private WorkflowStatusSummary summarize(String workflow, List<FileReceipt> receipts) {
-        long acked = receipts.stream().filter(r -> FileStatus.ACKED.equals(r.getStatus())).count();
+        long acked = receipts.stream()
+                .filter(r -> FileStatus.ACKED.equals(r.getStatus()) || FileStatus.EXPORTED.equals(r.getStatus()))
+                .count();
         long parsed = receipts.stream().filter(r -> FileStatus.PARSED.equals(r.getStatus())).count();
         long sent = receipts.stream().filter(r -> FileStatus.SENT.equals(r.getStatus()) || FileStatus.TRANSFORMED.equals(r.getStatus())).count();
-        long ackPending = receipts.stream().filter(r -> FileStatus.ACK_PENDING.equals(r.getStatus())).count();
+        long ackPending = receipts.stream().filter(r ->
+                        FileStatus.ACK_PENDING.equals(r.getStatus())
+                                || FileStatus.AWAITING_ACKS.equals(r.getStatus())
+                                || FileStatus.EXPORT_PENDING.equals(r.getStatus()))
+                .count();
         long failed = receipts.stream().filter(r -> FileStatus.FAILED.equals(r.getStatus())).count();
         long slaBreached = receipts.stream().filter(r -> FileStatus.SLA_BREACHED.equals(r.getStatus())).count();
         long pending = receipts.stream()
                 .filter(r -> r.getStatus() == FileStatus.RECEIVED
                         || r.getStatus() == FileStatus.STORED
-                        || r.getStatus() == FileStatus.ACK_PENDING)
+                        || r.getStatus() == FileStatus.ACK_PENDING
+                        || r.getStatus() == FileStatus.TRADES_READY
+                        || r.getStatus() == FileStatus.AWAITING_ACKS
+                        || r.getStatus() == FileStatus.EXPORT_PENDING
+                        || r.getStatus() == FileStatus.PARTIAL_EXPORTED)
                 .count();
         long processedRecords = receipts.stream()
                 .map(FileReceipt::getRecordsProcessed)

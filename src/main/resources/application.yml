@@ -39,6 +39,8 @@ kafka:
     trades: ${MX_TRADES_TOPIC:mx.trades.v1}
     acks: ${MX_TRADES_ACK_TOPIC:mx.trades.ack.v1}
     dlq: ${MX_TRADES_DLQ_TOPIC:mx.trades.dlq.v1}
+    sdw-requests: ${SDW_TRADE_TYPES_REQUEST_TOPIC:sdw.trade-types.request.v1}
+    sdw-responses: ${SDW_TRADE_TYPES_RESPONSE_TOPIC:sdw.trade-types.response.v1}
 
 management:
   endpoints:
@@ -87,12 +89,21 @@ workflow:
     pull-cron: ${WORKFLOW3_PULL_CRON:0 0/2 * * * *}
     inbound-path: ${WORKFLOW3_INBOUND:data/sftp/inbound/fide}
     ack-timeout-seconds: ${WORKFLOW3_ACK_TIMEOUT_SECONDS:20}
+    outbound-path: ${WORKFLOW3_OUTBOUND:data/sftp/outbound/fide}
+    export-cutoff-seconds: ${WORKFLOW3_EXPORT_CUTOFF_SECONDS:120}
+    type-request-timeout-seconds: ${WORKFLOW3_TYPE_TIMEOUT_SECONDS:30}
     remote:
       host: ${WORKFLOW3_SFTP_HOST:localhost}
       port: ${WORKFLOW3_SFTP_PORT:2222}
       user: ${WORKFLOW3_SFTP_USER:fide}
       password: ${WORKFLOW3_SFTP_PASSWORD:fide}
       path: ${WORKFLOW3_SFTP_PATH:/upload}
+    export-remote:
+      host: ${WORKFLOW3_EXPORT_SFTP_HOST:localhost}
+      port: ${WORKFLOW3_EXPORT_SFTP_PORT:2222}
+      user: ${WORKFLOW3_EXPORT_SFTP_USER:fide}
+      password: ${WORKFLOW3_EXPORT_SFTP_PASSWORD:fide}
+      path: ${WORKFLOW3_EXPORT_SFTP_PATH:/export}
     fide-api:
       base-url: ${FIDE_API_URL:http://localhost:8081}
   s3:

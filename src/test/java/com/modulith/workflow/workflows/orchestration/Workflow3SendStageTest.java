@@ -38,19 +38,22 @@ class Workflow3SendStageTest {
     }
 
     @Test
-    void sendsPendingTradesAndMarksAckPending() {
+    void sendsReadyTradesAndMarksAwaitingAcks() {
         FileReceipt receipt = FileReceipt.builder()
                 .id(5L)
                 .status(FileStatus.STORED)
+                .recordsSent(0)
                 .build();
-        TradeRecord acked = TradeRecord.builder().tradeId("T-1").status(TradeStatus.ACKED).build();
-        TradeRecord pending = TradeRecord.builder().tradeId("T-2").status(TradeStatus.PENDING_ENRICHMENT).build();
+        TradeRecord acked = TradeRecord.builder().tradeId("T-1").status(TradeStatus.MUREX_ACKED).build();
+        TradeRecord ready = TradeRecord.builder().tradeId("T-2").status(TradeStatus.TYPE_READY).build();
         when(fileReceiptRepository.findById(5L)).thenReturn(Optional.of(receipt));
-        when(tradeRecordRepository.findByFileReceipt_Id(5L)).thenReturn(List.of(acked, pending));
+        when(tradeRecordRepository.findByFileReceipt_IdAndStatusIn(5L, java.util.Set.of(TradeStatus.TYPE_READY)))
+                .thenReturn(List.of(ready));
 
         sendStage.sendTrades(5L);
 
-        assertThat(receipt.getStatus()).isEqualTo(FileStatus.ACK_PENDING);
-        verify(kafkaAdapter).sendTrade(pending, 5L);
+        assertThat(receipt.getStatus()).isEqualTo(FileStatus.AWAITING_ACKS);
+        assertThat(receipt.getRecordsSent()).isEqualTo(1);
+        verify(kafkaAdapter).sendTrade(ready, 5L);
     }
 }
