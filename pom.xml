@@ -6,7 +6,7 @@
     <artifactId>modulith-workflow</artifactId>
     <version>0.1.0</version>
     <name>Modulith Workflow</name>
-    <description>Spring Boot modulith workflows with Activiti, SFTP, Kafka, MinIO, MariaDB</description>
+    <description>Spring Boot modulith workflows with staged orchestration, SFTP, Kafka, MinIO, MariaDB</description>
 
     <parent>
         <groupId>org.springframework.boot</groupId>
@@ -17,7 +17,6 @@
 
     <properties>
         <java.version>17</java.version>
-        <activiti.version>7.1.0.M6</activiti.version>
         <minio.version>8.5.7</minio.version>
         <archunit.version>1.2.1</archunit.version>
         <testcontainers.version>1.19.4</testcontainers.version>
@@ -82,11 +81,6 @@
         <dependency>
             <groupId>org.springframework.retry</groupId>
             <artifactId>spring-retry</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.activiti</groupId>
-            <artifactId>activiti-spring-boot-starter</artifactId>
-            <version>${activiti.version}</version>
         </dependency>
         <dependency>
             <groupId>com.mysql</groupId>
@@ -191,6 +185,11 @@
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
                 <version>0.8.11</version>
+                <configuration>
+                    <excludes>
+                        <exclude>com/gargoylesoftware/htmlunit/**</exclude>
+                    </excludes>
+                </configuration>
                 <executions>
                     <execution>
                         <goals>

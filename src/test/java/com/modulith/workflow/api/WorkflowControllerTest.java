@@ -1,12 +1,11 @@
 package com.modulith.workflow.api;
 
-import com.modulith.workflow.workflows.domain.WorkflowInstance;
-import com.modulith.workflow.workflows.domain.WorkflowStatus;
+import com.modulith.workflow.workflows.domain.FileReceipt;
+import com.modulith.workflow.workflows.domain.FileStatus;
 import com.modulith.workflow.workflows.domain.WorkflowStatusSummary;
 import com.modulith.workflow.workflows.service.WorkflowMonitorService;
 import org.junit.jupiter.api.Test;
 
-import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,13 +15,12 @@ import static org.mockito.Mockito.when;
 class WorkflowControllerTest {
 
     @Test
-    void returnsInstancesAndStatuses() {
+    void returnsFilesAndStatuses() {
         WorkflowMonitorService monitorService = mock(WorkflowMonitorService.class);
-        WorkflowInstance instance = WorkflowInstance.builder()
+        FileReceipt receipt = FileReceipt.builder()
                 .id(1L)
-                .workflowName("workflow2")
-                .status(WorkflowStatus.RUNNING)
-                .startedAt(Instant.now())
+                .workflow("workflow2")
+                .status(FileStatus.STORED)
                 .build();
         WorkflowStatusSummary summary = WorkflowStatusSummary.builder()
                 .workflow("workflow2")
@@ -36,14 +34,14 @@ class WorkflowControllerTest {
                 .processedRecords(0)
                 .failedRecords(0)
                 .build();
-        when(monitorService.listInstances()).thenReturn(List.of(instance));
-        when(monitorService.findInstance(1L)).thenReturn(instance);
+        when(monitorService.listFiles()).thenReturn(List.of(receipt));
+        when(monitorService.findFile(1L)).thenReturn(receipt);
         when(monitorService.summarize()).thenReturn(List.of(summary));
 
         WorkflowController controller = new WorkflowController(monitorService);
 
-        assertThat(controller.all().getBody()).containsExactly(instance);
-        assertThat(controller.byId(1L).getBody()).isEqualTo(instance);
+        assertThat(controller.all().getBody()).containsExactly(receipt);
+        assertThat(controller.byId(1L).getBody()).isEqualTo(receipt);
         assertThat(controller.status().getBody()).containsExactly(summary);
     }
 }

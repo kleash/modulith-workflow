@@ -1,2 +1,1 @@
-ALTER TABLE file_receipt ADD COLUMN records_processed INT DEFAULT 0;
-ALTER TABLE file_receipt ADD COLUMN records_failed INT DEFAULT 0;
+-- No-op: columns moved to V1__init.sql to align with stage-based orchestration schema.

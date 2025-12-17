@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.modulith.workflow.trade.service.TradeService;
 import com.modulith.workflow.trade.domain.TradeRecord;
+import com.modulith.workflow.workflows.orchestration.Workflow3AckCoordinator;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,6 +26,7 @@ public class KafkaAdapter {
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final KafkaTopicsProperties topicsProperties;
     private final TradeService tradeService;
+    private final Workflow3AckCoordinator workflow3AckCoordinator;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Retryable(maxAttempts = 3, backoff = @Backoff(delay = 500, multiplier = 2))
@@ -56,15 +58,29 @@ public class KafkaAdapter {
     public void onAck(String message) {
         try {
             JsonNode json = objectMapper.readTree(message);
-            String correlationId = json.get("correlationId").asText();
-            String status = json.get("status").asText();
-            String detail = json.has("message") ? json.get("message").asText() : null;
-            tradeService.handleAck(correlationId, status, detail);
-            log.info("Received ack for correlation {} status {}", correlationId, status);
+            if (json.isArray()) {
+                for (JsonNode node : json) {
+                    dispatchAck(node);
+                }
+            } else {
+                dispatchAck(json);
+            }
         } catch (Exception e) {
             log.error("Failed to process ack message {}", message, e);
             sendToDlq("ack-processing", message, e.getMessage());
         }
+    }
+
+    private void dispatchAck(JsonNode json) {
+        if (json == null || !json.has("correlationId") || !json.has("status")) {
+            log.warn("Ignoring malformed ack payload {}", json);
+            return;
+        }
+        String correlationId = json.get("correlationId").asText();
+        String status = json.get("status").asText();
+        String detail = json.has("message") ? json.get("message").asText() : null;
+        workflow3AckCoordinator.handleAck(correlationId, status, detail);
+        log.info("Received ack for correlation {} status {}", correlationId, status);
     }
 
     private void sendToDlq(String key, Object payload, String error) {

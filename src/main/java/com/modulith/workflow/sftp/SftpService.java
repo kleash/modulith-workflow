@@ -18,7 +18,6 @@ import java.util.stream.Collectors;
 public class SftpService {
 
     private static final Logger log = LoggerFactory.getLogger(SftpService.class);
-    private final WorkflowProperties properties;
 
     public List<String> listRemoteFiles(WorkflowProperties.Remote remote) {
         try (SftpClient client = new SftpClient(remote.getHost(), remote.getPort(), remote.getUser(), remote.getPassword())) {

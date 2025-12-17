@@ -2,16 +2,13 @@ package com.modulith.workflow.workflows.service;
 
 import com.modulith.workflow.workflows.domain.FileReceipt;
 import com.modulith.workflow.workflows.domain.FileStatus;
-import com.modulith.workflow.workflows.domain.WorkflowInstance;
 import com.modulith.workflow.workflows.repository.FileReceiptRepository;
-import com.modulith.workflow.workflows.repository.WorkflowInstanceRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,8 +17,6 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class WorkflowMonitorServiceTest {
 
-    @Mock
-    private WorkflowInstanceRepository workflowInstanceRepository;
     @Mock
     private FileReceiptRepository fileReceiptRepository;
 
@@ -56,14 +51,14 @@ class WorkflowMonitorServiceTest {
     }
 
     @Test
-    void listInstancesDelegatesToRepository() {
-        WorkflowInstance instance = WorkflowInstance.builder()
+    void findFileReturnsEntity() {
+        FileReceipt receipt = FileReceipt.builder()
                 .id(10L)
-                .workflowName("workflow2")
-                .startedAt(Instant.now())
+                .workflow("workflow2")
+                .status(FileStatus.STORED)
                 .build();
-        when(workflowInstanceRepository.findAll()).thenReturn(List.of(instance));
+        when(fileReceiptRepository.findById(10L)).thenReturn(java.util.Optional.of(receipt));
 
-        assertThat(workflowMonitorService.listInstances()).containsExactly(instance);
+        assertThat(workflowMonitorService.findFile(10L)).isEqualTo(receipt);
     }
 }

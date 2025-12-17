@@ -1,10 +1,7 @@
 package com.modulith.workflow.workflows.service;
 
-import com.modulith.workflow.alerts.domain.AlertSeverity;
-import com.modulith.workflow.alerts.service.AlertService;
 import com.modulith.workflow.platform.util.ChecksumService;
 import com.modulith.workflow.storage.StorageService;
-import com.modulith.workflow.workflows.config.WorkflowProperties;
 import com.modulith.workflow.workflows.domain.FileDirection;
 import com.modulith.workflow.workflows.domain.FileReceipt;
 import com.modulith.workflow.workflows.domain.FileStatus;
@@ -14,9 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.file.Path;
-import java.time.*;
-import java.util.HashMap;
-import java.util.Map;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -24,13 +19,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class WorkflowIngestionService {
 
-    private final WorkflowProperties properties;
     private final FileReceiptRepository fileReceiptRepository;
     private final ChecksumService checksumService;
     private final StorageService storageService;
-    private final WorkflowLauncher workflowLauncher;
-    private final AlertService alertService;
-
     @Transactional
     public FileReceipt ingestWorkflow1(Path filePath) {
         String checksum = checksumService.sha256(filePath);
@@ -44,15 +35,6 @@ public class WorkflowIngestionService {
         receipt.setStatus(FileStatus.STORED);
         receipt = fileReceiptRepository.save(receipt);
 
-        Map<String, Object> vars = new HashMap<>();
-        vars.put("fileId", receipt.getId());
-        vars.put("fileName", receipt.getFileName());
-        vars.put("s3Key", key);
-        vars.put("localPath", filePath.toString());
-        vars.put("slaDueDate", nextSlaDueDate(properties.getWorkflow1().getSlaTime()));
-        vars.put("correlationId", receipt.getCorrelationId());
-        var instance = workflowLauncher.start("workflow1", businessKey(receipt), vars);
-        receipt.setActivitiInstanceId(instance.getActivitiInstanceId());
         return receipt;
     }
 
@@ -69,14 +51,6 @@ public class WorkflowIngestionService {
         receipt.setStatus(FileStatus.STORED);
         receipt = fileReceiptRepository.save(receipt);
 
-        Map<String, Object> vars = new HashMap<>();
-        vars.put("fileId", receipt.getId());
-        vars.put("fileName", receipt.getFileName());
-        vars.put("s3Key", key);
-        vars.put("localPath", filePath.toString());
-        vars.put("correlationId", receipt.getCorrelationId());
-        var instance = workflowLauncher.start("workflow2", businessKey(receipt), vars);
-        receipt.setActivitiInstanceId(instance.getActivitiInstanceId());
         return receipt;
     }
 
@@ -93,14 +67,6 @@ public class WorkflowIngestionService {
         receipt.setStatus(FileStatus.STORED);
         receipt = fileReceiptRepository.save(receipt);
 
-        Map<String, Object> vars = new HashMap<>();
-        vars.put("fileId", receipt.getId());
-        vars.put("fileName", receipt.getFileName());
-        vars.put("s3Key", key);
-        vars.put("localPath", filePath.toString());
-        vars.put("correlationId", receipt.getCorrelationId());
-        var instance = workflowLauncher.start("workflow3", businessKey(receipt), vars);
-        receipt.setActivitiInstanceId(instance.getActivitiInstanceId());
         return receipt;
     }
 
@@ -120,17 +86,4 @@ public class WorkflowIngestionService {
         return fileReceiptRepository.save(receipt);
     }
 
-    private String businessKey(FileReceipt receipt) {
-        return receipt.getWorkflow() + "-" + receipt.getId();
-    }
-
-    private String nextSlaDueDate(String slaTime) {
-        LocalTime sla = LocalTime.parse(slaTime);
-        LocalDate today = LocalDate.now();
-        ZonedDateTime due = ZonedDateTime.of(today, sla, ZoneId.systemDefault());
-        if (due.isBefore(ZonedDateTime.now())) {
-            due = due.plusDays(1);
-        }
-        return due.toOffsetDateTime().toString();
-    }
 }

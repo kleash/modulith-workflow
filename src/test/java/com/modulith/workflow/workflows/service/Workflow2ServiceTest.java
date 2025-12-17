@@ -32,8 +32,6 @@ class Workflow2ServiceTest {
     private StorageService storageService;
     @Mock
     private AlertService alertService;
-    @Mock
-    private WorkflowLauncher workflowLauncher;
 
     @InjectMocks
     private Workflow2Service workflow2Service;
@@ -53,7 +51,7 @@ class Workflow2ServiceTest {
         when(fileReceiptRepository.findById(1L)).thenReturn(Optional.of(receipt));
         when(fileReceiptRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        workflow2Service.parseAndUpsert(1L, tmp.toString(), "proc-1");
+        workflow2Service.parseAndUpsert(1L, tmp.toString());
 
         assertThat(receipt.getStatus()).isEqualTo(FileStatus.PARSED);
         assertThat(receipt.getRecordsProcessed()).isEqualTo(2);
@@ -69,11 +67,10 @@ class Workflow2ServiceTest {
                 .build();
         when(fileReceiptRepository.findById(2L)).thenReturn(Optional.of(receipt));
 
-        workflow2Service.parseAndUpsert(2L, "ignored", "proc-2");
+        workflow2Service.parseAndUpsert(2L, "ignored");
 
         verifyNoInteractions(tradeService);
         verify(fileReceiptRepository, never()).save(any());
-        verify(workflowLauncher).markCompleted("proc-2");
     }
 
     @Test
@@ -92,7 +89,7 @@ class Workflow2ServiceTest {
         when(fileReceiptRepository.findById(3L)).thenReturn(Optional.of(receipt));
         when(fileReceiptRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        workflow2Service.parseAndUpsert(3L, tmp.toString(), "proc-3");
+        workflow2Service.parseAndUpsert(3L, tmp.toString());
 
         assertThat(receipt.getRecordsFailed()).isEqualTo(1);
         assertThat(receipt.getStatus()).isEqualTo(FileStatus.PARSED);

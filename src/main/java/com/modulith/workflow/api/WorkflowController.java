@@ -1,6 +1,6 @@
 package com.modulith.workflow.api;
 
-import com.modulith.workflow.workflows.domain.WorkflowInstance;
+import com.modulith.workflow.workflows.domain.FileReceipt;
 import com.modulith.workflow.workflows.domain.WorkflowStatusSummary;
 import com.modulith.workflow.workflows.service.WorkflowMonitorService;
 import lombok.RequiredArgsConstructor;
@@ -20,8 +20,8 @@ public class WorkflowController {
     private final WorkflowMonitorService monitorService;
 
     @GetMapping
-    public ResponseEntity<List<WorkflowInstance>> all() {
-        return ResponseEntity.ok(monitorService.listInstances());
+    public ResponseEntity<List<FileReceipt>> all() {
+        return ResponseEntity.ok(monitorService.listFiles());
     }
 
     @GetMapping("/status")
@@ -30,7 +30,7 @@ public class WorkflowController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<WorkflowInstance> byId(@PathVariable Long id) {
-        return ResponseEntity.ok(monitorService.findInstance(id));
+    public ResponseEntity<FileReceipt> byId(@PathVariable Long id) {
+        return ResponseEntity.ok(monitorService.findFile(id));
     }
 }

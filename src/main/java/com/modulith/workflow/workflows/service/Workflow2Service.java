@@ -28,15 +28,13 @@ public class Workflow2Service {
     private final FileReceiptRepository fileReceiptRepository;
     private final StorageService storageService;
     private final AlertService alertService;
-    private final WorkflowLauncher workflowLauncher;
 
     @Transactional
-    public void parseAndUpsert(Long fileId, String localPath, String processInstanceId) {
+    public void parseAndUpsert(Long fileId, String localPath) {
         FileReceipt receipt = fileReceiptRepository.findById(fileId)
                 .orElseThrow(() -> new IllegalArgumentException("File receipt not found " + fileId));
         if (FileStatus.PARSED.equals(receipt.getStatus())) {
             log.info("Workflow2 skipping already parsed file {}", fileId);
-            workflowLauncher.markCompleted(processInstanceId);
             return;
         }
 
@@ -80,7 +78,6 @@ public class Workflow2Service {
                         "workflow2");
             }
 
-            workflowLauncher.markCompleted(processInstanceId);
             log.info("Workflow2 parsed file {} processed={} failed={}", receipt.getFileName(), types.size(), failed);
         } catch (Exception e) {
             receipt.setStatus(FileStatus.FAILED);
@@ -92,7 +89,6 @@ public class Workflow2Service {
                     "Failed to parse workflow2 file " + receipt.getFileName() + ": " + e.getMessage(),
                     receipt.getCorrelationId(),
                     "workflow2");
-            workflowLauncher.markFailed(processInstanceId);
             throw new IllegalStateException("Failed to parse trade types", e);
         }
     }

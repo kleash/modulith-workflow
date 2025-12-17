@@ -70,8 +70,8 @@ public class TradeService {
     }
 
     @Transactional
-    public void handleAck(String correlationId, String status, String message) {
-        tradeRecordRepository.findByMxCorrelationId(correlationId).ifPresent(record -> {
+    public TradeRecord handleAck(String correlationId, String status, String message) {
+        return tradeRecordRepository.findByMxCorrelationId(correlationId).map(record -> {
             if ("ACK".equalsIgnoreCase(status) || "OK".equalsIgnoreCase(status)) {
                 record.setStatus(TradeStatus.ACKED);
             } else {
@@ -79,7 +79,12 @@ public class TradeService {
             }
             record.setStatusMessage(message);
             record.setAckedAt(Instant.now());
-        });
+            // Touch association so the file id remains accessible after the transaction ends
+            if (record.getFileReceipt() != null) {
+                record.getFileReceipt().getId();
+            }
+            return record;
+        }).orElse(null);
     }
 
     @Transactional(readOnly = true)

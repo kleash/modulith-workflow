@@ -39,8 +39,6 @@ public class FileReceipt {
 
     private String correlationId;
     private String error;
-    private String activitiInstanceId;
-
     @Builder.Default
     private Integer recordsProcessed = 0;
     @Builder.Default

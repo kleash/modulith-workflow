@@ -1,2 +1,1 @@
-ALTER TABLE trade_record ADD COLUMN status_message VARCHAR(255);
-CREATE UNIQUE INDEX uk_trade_id ON trade_record(trade_id);
+-- No-op: status_message and unique trade_id constraint defined in V1__init.sql.

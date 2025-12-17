@@ -4,6 +4,7 @@ import com.modulith.workflow.trade.repository.TradeTypeRepository;
 import com.modulith.workflow.workflows.domain.FileReceipt;
 import com.modulith.workflow.workflows.domain.FileStatus;
 import com.modulith.workflow.workflows.repository.FileReceiptRepository;
+import com.modulith.workflow.workflows.service.Workflow2Service;
 import com.modulith.workflow.workflows.service.WorkflowIngestionService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,6 +51,8 @@ class Workflow2IntegrationTest {
     private FileReceiptRepository fileReceiptRepository;
     @Autowired
     private TradeTypeRepository tradeTypeRepository;
+    @Autowired
+    private Workflow2Service workflow2Service;
 
     @Test
     void workflow2ParsesAndUpsertsTradeTypesEndToEnd() throws Exception {
@@ -57,7 +60,7 @@ class Workflow2IntegrationTest {
         Files.writeString(tmp, "EQ,Equity\nFUT,Future");
 
         FileReceipt receipt = ingestionService.ingestWorkflow2(tmp);
-        waitForStatus(receipt.getId(), FileStatus.PARSED);
+        workflow2Service.parseAndUpsert(receipt.getId(), tmp.toString());
 
         FileReceipt updated = fileReceiptRepository.findById(receipt.getId()).orElseThrow();
         assertThat(updated.getStatus()).isEqualTo(FileStatus.PARSED);
@@ -67,16 +70,4 @@ class Workflow2IntegrationTest {
         assertThat(tradeTypeRepository.findByCode("FUT")).isPresent();
     }
 
-    private void waitForStatus(Long fileId, FileStatus expected) throws InterruptedException {
-        int attempts = 0;
-        while (attempts < 10) {
-            FileReceipt receipt = fileReceiptRepository.findById(fileId).orElseThrow();
-            if (expected.equals(receipt.getStatus())) {
-                return;
-            }
-            Thread.sleep(300);
-            attempts++;
-        }
-        throw new IllegalStateException("FileReceipt did not reach status " + expected);
-    }
 }

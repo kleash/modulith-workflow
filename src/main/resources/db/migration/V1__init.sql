@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS file_receipt (
     direction VARCHAR(20),
     correlation_id VARCHAR(100),
     error TEXT,
-    activiti_instance_id VARCHAR(100)
+    records_processed INT DEFAULT 0,
+    records_failed INT DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS trade_type (
@@ -20,17 +21,6 @@ CREATE TABLE IF NOT EXISTS trade_type (
     description VARCHAR(255),
     source VARCHAR(50),
     received_at DATETIME
-);
-
-CREATE TABLE IF NOT EXISTS workflow_instance (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    workflow_name VARCHAR(50),
-    activiti_instance_id VARCHAR(100),
-    business_key VARCHAR(100),
-    status VARCHAR(30),
-    started_at DATETIME,
-    completed_at DATETIME,
-    sla_due_at DATETIME
 );
 
 CREATE TABLE IF NOT EXISTS trade_record (
@@ -43,7 +33,9 @@ CREATE TABLE IF NOT EXISTS trade_record (
     sent_at DATETIME,
     acked_at DATETIME,
     mx_correlation_id VARCHAR(100),
-    CONSTRAINT fk_trade_file FOREIGN KEY (file_id) REFERENCES file_receipt(id)
+    status_message TEXT,
+    CONSTRAINT fk_trade_file FOREIGN KEY (file_id) REFERENCES file_receipt(id),
+    CONSTRAINT uk_trade_id UNIQUE (trade_id)
 );
 
 CREATE TABLE IF NOT EXISTS alert (

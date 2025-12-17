@@ -3,12 +3,14 @@ package com.modulith.workflow.integration;
 import com.modulith.workflow.kafka.KafkaTopicsProperties;
 import com.modulith.workflow.sftp.SftpService;
 import com.modulith.workflow.trade.domain.TradeStatus;
-import com.modulith.workflow.trade.repository.TradeRecordRepository;
 import com.modulith.workflow.workflows.config.WorkflowProperties;
 import com.modulith.workflow.workflows.domain.FileReceipt;
 import com.modulith.workflow.workflows.domain.FileStatus;
 import com.modulith.workflow.workflows.repository.FileReceiptRepository;
+import com.modulith.workflow.trade.repository.TradeRecordRepository;
+import com.modulith.workflow.workflows.service.Workflow3Service;
 import com.modulith.workflow.workflows.service.WorkflowIngestionService;
+import com.modulith.workflow.workflows.orchestration.Workflow3SendStage;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,17 +20,15 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.KafkaContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
-import org.testcontainers.containers.wait.strategy.Wait;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -89,7 +89,9 @@ class Workflow3IntegrationTest {
     @Autowired
     private TradeRecordRepository tradeRecordRepository;
     @Autowired
-    private com.modulith.workflow.trade.service.TradeService tradeService;
+    private Workflow3Service workflow3Service;
+    @Autowired
+    private Workflow3SendStage workflow3SendStage;
 
     @Test
     void workflow3SendsTradesAndProcessesAcks() throws Exception {
@@ -100,17 +102,14 @@ class Workflow3IntegrationTest {
         sftpService.pushFile(tmp, workflowProperties.getWorkflow3().getRemote(), "trades.csv");
         Path local = sftpService.pullFile(workflowProperties.getWorkflow3().getRemote(), "trades.csv", INBOUND_DIR.toString());
 
-        var executor = Executors.newSingleThreadExecutor();
-        Future<FileReceipt> future = executor.submit(() -> ingestionService.ingestWorkflow3(local));
+        FileReceipt receipt = ingestionService.ingestWorkflow3(local);
+        workflow3Service.parseAndPrepare(receipt.getId(), local.toString());
+        workflow3SendStage.sendTrades(receipt.getId());
 
         waitForTrades("T100", "T200");
         kafkaTemplate.send(topicsProperties.getAcks(), "{\"correlationId\":\"T100\",\"status\":\"ACK\",\"message\":\"ok\",\"version\":1}").get(5, TimeUnit.SECONDS);
         kafkaTemplate.send(topicsProperties.getAcks(), "{\"correlationId\":\"T200\",\"status\":\"ACK\",\"message\":\"ok\",\"version\":1}").get(5, TimeUnit.SECONDS);
-        tradeService.handleAck("T100", "ACK", "ok");
-        tradeService.handleAck("T200", "ACK", "ok");
 
-        FileReceipt receipt = future.get(40, TimeUnit.SECONDS);
-        executor.shutdownNow();
         waitForFileStatus(receipt.getId(), FileStatus.ACKED);
 
         assertThat(fileReceiptRepository.findById(receipt.getId())).isPresent();

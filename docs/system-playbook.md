@@ -1,21 +1,21 @@
 # System Playbook – Modulith Workflow Platform
 
 ## 1. Executive Summary
-Platform to orchestrate three file-driven workflows using Spring Boot Modulith, Activiti BPMN, SFTP (push/pull), S3-compatible storage (MinIO), Kafka, and MySQL. Provides monitoring UI (Angular), alerts, and observability. All external interactions are via adapters with retries, idempotency, and correlation IDs. Local dev with Docker Compose and helper scripts.
+Platform to orchestrate three file-driven workflows using Spring Boot Modulith with code-based stage orchestrators (no BPMN engine), SFTP (push/pull), S3-compatible storage (MinIO), Kafka, and MySQL. Provides monitoring UI (Angular), alerts, and observability. All external interactions are via adapters with retries, idempotency, and correlation IDs. Local dev with Docker Compose and helper scripts.
 
 ## 2. Feature List (with Acceptance Criteria)
 - Workflow 1: SDW ➜ SFTP ➜ S3 ➜ Transform ➜ Fide SFTP  
   - Accept file via configured push/pull SFTP before configurable 08:00 SLA. Missing by SLA raises alert.  
   - File stored in S3 and checksum-validated; transformed file delivered to Fide SFTP; status visible in UI/API.  
-  - Idempotent: duplicate file name+checksum ignored; retries with backoff logged; Activiti task completion stored.
+  - Idempotent: duplicate file name+checksum ignored; retries with backoff logged; stage status stored on `file_receipt`.
 - Workflow 2: MX ➜ SFTP ➜ Parse ➜ DB + S3  
   - Receive MX trade-type file (push/pull configurable); parse to trade types table; raw file archived in S3 with record counts.  
   - Parsing failures generate alert; partial failures recorded per record; UI shows parse status and processed/failed counts; `/api/workflows/status` surfaces processed/failed totals.  
-  - Idempotent on fileId/checksum; duplicate types upserted safely; workflow instance marked complete once parsed and archived in S3.
+  - Idempotent on fileId/checksum; duplicate types upserted safely; receipt updated once parsed and archived in S3.
 - Workflow 3: Fide file ➜ validate vs MX ➜ SDW enrichment ➜ send to MX via Kafka ➜ wait ack ➜ ack to Fide API  
-  - Dynamically scheduled polling for Fide SFTP; per-file workflow instances tracked and archived to S3.  
+  - Dynamically scheduled polling for Fide SFTP; per-file receipts tracked and archived to S3.  
   - Trades requiring missing types trigger SDW request/enrichment (HTTP POST to SDW mock); failures alert; success enriches and forwards to MX Kafka with DLQ fallback.  
-  - MX acks via Kafka response topic with correlationId; app waits for all acks (timeout + alert) then calls Fide HTTP API; statuses visible per trade/file.
+  - MX acks via Kafka response topic with correlationId; ack coordinator finalizes when all acks received (timeout + alert) then calls Fide HTTP API; statuses visible per trade/file.
 - Monitoring & Alerts  
   - Dashboard lists workflow instances, inbox/outbox files, trade lifecycle (filters), alert list with severity; per-workflow summaries with processed/failed/ACK counters.  
   - Alert persisted in DB, optional webhook/email integration stub.  
@@ -27,7 +27,6 @@ Platform to orchestrate three file-driven workflows using Spring Boot Modulith, 
 ## 3. Architecture
 ### Modulith Modules (clean architecture per module: domain → application → adapters)
 - `platform`: configuration, security (JWT+LDAP), observability (logging, metrics, correlation), error taxonomy, audit.
-- `activiti-engine`: Activiti configuration, BPMN deployments, workflow launcher utilities.
 - `sftp`: SFTP client/server adapters, push/pull mode handlers, folder conventions, checksum calculator.
 - `storage`: S3/MinIO adapter, bucket management, object metadata, presigned URLs (if needed).
 - `kafka-messaging`: Kafka producer/consumer adapters, topic config, DLQ handling.
@@ -39,13 +38,13 @@ Platform to orchestrate three file-driven workflows using Spring Boot Modulith, 
 
 ### Dependency Rules
 - `platform` is foundational; others may depend on it.  
-- `activiti-engine` depends on `platform`; `workflows` depends on `activiti-engine`, `sftp`, `storage`, `kafka-messaging`, `trade`, `alerts`.  
+- `workflows` depends on `sftp`, `storage`, `kafka-messaging`, `trade`, `alerts`.  
 - `api` depends on `workflows`, `alerts`, `trade`.  
 - `ui` consumes `api` only.  
 - Cross-module calls only through interfaces (ports) defined in the callee’s application layer.
 
 ### Runtime Components
-- Spring Boot Modulith app with Activiti engine.  
+- Spring Boot Modulith app with code-based stage orchestrators (no external workflow engine).  
 - MySQL via Flyway migrations.  
 - Kafka (with response topic and DLQ).  
 - MinIO for S3-compatible storage.  
@@ -58,7 +57,6 @@ Platform to orchestrate three file-driven workflows using Spring Boot Modulith, 
 - `trade_type` (id, code unique, description, source, received_at).  
 - `trade_record` (id, trade_id unique, type_code fk, payload json, status, status_message, file_id fk, sent_at, acked_at, mx_correlation_id).  
 - `alert` (id, type, severity, message, context json, created_at, resolved_at, status).  
-- `workflow_instance` (id, workflow_name, activiti_instance_id, business_key, status, started_at, completed_at, sla_due_at).  
 - `audit_event` (id, actor, action, target_type, target_id, metadata json, created_at).
 - Flyway migrations in `src/main/resources/db/migration`; ERD kept in docs with Mermaid; versioned schema, zero-downtime friendly (add columns, backfill, remove).
 
@@ -108,29 +106,20 @@ erDiagram
         string correlation_id
         datetime created_at
     }
-    WORKFLOW_INSTANCE {
-        bigint id PK
-        string workflow_name
-        string activiti_instance_id
-        string business_key
-        string status
-        datetime started_at
-        datetime completed_at
-    }
 ```
 
-## 5. Workflow Definitions (Activiti BPMN)
-- **Workflow 1**: Start (push/pull trigger) → store to S3 → SLA boundary timer at configurable 08:00; on timer expiry raise alert and mark SLA_BREACHED. Transform task → send to Fide SFTP task with retry + DLQ; end. Correlate by `fileId` + `workflowId`.  
-- **Workflow 2**: Start (push/pull) → ensure raw archived to S3 → parse file → upsert trade types with processed/failed counts → mark workflow complete; alerts on parse failure/partial results. Idempotent on `fileId`/checksum. Correlate by `fileId`.  
-- **Workflow 3**: Scheduled pull (dynamic cron from config) → fetch file from Fide SFTP → store to S3 → parse trades → request missing types from SDW and upsert placeholders → send all trades to MX Kafka topic `mx.trades.v1` with retry/DLQ and `correlationId=tradeId`. Wait for acks on topic `mx.trades.ack.v1` up to `ack-timeout-seconds`; if all ACK, call Fide API `/api/ack` with aggregated status → end; failed/timeout raises alert and marks workflow failed. Correlate by `tradeId` and `fileId`.
-- Retries: exponential backoff (Spring Retry) with max attempts; DLQ on Kafka; Activiti error boundary events trigger alert task. Timers: SLA timer boundary (W1), poll scheduler (W3 pull), SDW wait timer.
-- SLA guard: daily watchdog job checks if Workflow1 file has not arrived by SLA time and creates CRITICAL alert; complements boundary timer for in-process files.
+## 5. Workflow Definitions (Stage Orchestration)
+- **Workflow 1**: Scheduled poll (or push folder scan) detects inbound SDW file → ingest + store raw to S3 → SLA check in poll stage raises alert if none by configured time → transform → send to Fide SFTP with retries. Idempotent via checksum/status guards on `file_receipt`.
+- **Workflow 2**: Poll/push detection → ingest + archive raw → parse file into trade types with processed/failed counts → alert on parse failure or partials; idempotent on checksum + status.
+- **Workflow 3**: Poll Fide SFTP → ingest + archive → parse trades, request missing types from SDW, create `TradeRecord`s → send trades to MX Kafka with retry/DLQ → Kafka ack listener updates `TradeRecord`s; ack coordinator finalizes when all trades acked (or times out) and calls Fide HTTP ack API.
+- Retries: exponential backoff (Spring Retry) with max attempts; DLQ on Kafka; send/store stages are retried; alerts emitted on exhaust/timeout.
+- SLA guard: Workflow1 poller emits CRITICAL alert if no SDW file by SLA. Workflow3 ack coordinator raises WARNING on ack timeout and marks pending trades failed.
 
 ## 6. Interfaces
 - **REST (OpenAPI exposed via springdoc)**  
-  - `GET /api/workflows` list instances with status, filters.  
+  - `GET /api/workflows` list workflow file receipts with status, filters.  
   - `GET /api/workflows/status` aggregated counts per workflow (completed, pending, failed, records processed/failed).  
-  - `GET /api/workflows/{id}` details including tasks, SLA status.  
+  - `GET /api/workflows/{id}` file receipt details including status, counts, correlationId.  
   - `GET /api/files/inbox` and `/api/files/outbox` with pagination.  
   - `GET /api/trades` (filters by status/fileId) and `/api/trades/{id}` trade lifecycle view.  
   - `POST /api/fide/ack` (internal callback to simulate Fide ack receipt in demo).  
@@ -221,7 +210,7 @@ sequenceDiagram
 ```
 
 ## 8. Observability
-- Structured JSON logs with `traceId`/`correlationId` MDC; propagated via HTTP headers (`X-Correlation-Id`), Kafka headers, and Activiti process variables.  
+- Structured JSON logs with `traceId`/`correlationId` MDC; propagated via HTTP headers (`X-Correlation-Id`) and Kafka headers with stage context.  
 - Metrics: per-workflow counts, latency, SLA breach count, SFTP errors, Kafka retries, SDW failures, queue depth gauges. Exposed via Micrometer/Prometheus.  
 - Health checks: `/actuator/health`, `/actuator/metrics`, `/actuator/logfile` secured; readiness includes DB/Kafka/MinIO/SFTP connectivity tests.  
 - Audit trail stored in `audit_event` via AOP around API and key service methods.
@@ -248,31 +237,31 @@ sequenceDiagram
 - `scripts/reset.sh`: stop, clean volumes, rerun migrations.  
 - `scripts/seed.sh`: load sample trade types, users, configs.  
 - `scripts/demo.sh`: simulate SDW file arrival, MX trade types, Fide trade file, observe workflow 3 acks and SLA alert scenario (auto Kafka ACKs).  
-- Runbook: troubleshoot connectivity (DB/Kafka/MinIO/SFTP), common Activiti issues, log locations, config overrides, SLA alert handling.
+- Runbook: troubleshoot connectivity (DB/Kafka/MinIO/SFTP), log locations, config overrides, SLA/ack-timeout handling.
 
 ## 12. Contribution Rules
 - Any feature/bugfix must update: Feature list, Architecture (if modules change), Data model (ERD + migration), Workflow definitions, Interfaces (API/Kafka), Testing strategy notes, Changelog section in this doc.  
-- PR checklist: tests added/updated, docs updated, config samples updated, no secrets, modulith dependency checks passed, format/lint run, BPMN validated.
+- PR checklist: tests added/updated, docs updated, config samples updated, no secrets, modulith dependency checks passed, format/lint run, stage/routing paths validated.
 
 ## 13. Milestone Plan (Execution Steps)
 - M1: Project skeleton  
   - [x] Initialize maven Spring Boot modulith project with modules above.  
-  - [x] Add baseline tests and Activiti setup; Spring Security/JWT skeleton.  
+  - [x] Add baseline tests and stage orchestration skeleton; Spring Security/JWT skeleton.  
   - Acceptance: `mvn clean test` passes with placeholder tests; modulith context loads.
 - M2: Infra & local deps  
   - [x] Add Docker Compose for MySQL, Kafka, MinIO, SFTP ingress, LDAP, mocks.  
   - [x] Add scripts start/stop/reset/seed; health endpoints wired.  
   - Acceptance: `./scripts/start.sh` brings up deps; health shows UP.
 - M3: Workflow 1 implementation  
-  - [x] BPMN for W1; push/pull SFTP handling; SLA timer; transform + outbound SFTP.  
-  - [x] Persistence of file receipt and statuses; alerts on SLA breach.  
+  - [x] Stage orchestrator for W1; push/pull SFTP handling; SLA alert; transform + outbound SFTP.  
+  - [x] Persistence of file receipt and statuses; alerts on SLA breach/late arrival.  
   - Acceptance: Integration test simulating late arrival triggers alert; on-time flow stores in S3 and sends outbound.
 - M4: Workflow 2 implementation  
-  - [x] BPMN for W2; parsing service; DB upsert trade types; S3 archive.  
+  - [x] Stage orchestrator for W2; parsing service; DB upsert trade types; S3 archive.  
   - [x] Idempotency on fileId; alerts on parse failure.  
   - Acceptance: Integration test creates trade types; duplicate file ignored.
 - M5: Workflow 3 implementation  
-  - [x] BPMN for W3 with dynamic scheduler; SDW enrichment; Kafka send/ack; Fide API ack.  
+  - [x] Stage orchestrator for W3 with dynamic scheduler; SDW enrichment; Kafka send/ack; Fide API ack.  
   - [x] DLQ handling; alert on SDW failure; correlation IDs.  
   - Acceptance: Integration test flows trades through to MX ack and Fide ack; missing types trigger SDW call.
 - M6: APIs & UI  

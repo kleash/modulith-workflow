@@ -1,11 +1,9 @@
 package com.modulith.workflow.workflows.service;
 
 import com.modulith.workflow.workflows.domain.FileReceipt;
-import com.modulith.workflow.workflows.domain.WorkflowInstance;
 import com.modulith.workflow.workflows.domain.WorkflowStatusSummary;
 import com.modulith.workflow.workflows.domain.FileStatus;
 import com.modulith.workflow.workflows.repository.FileReceiptRepository;
-import com.modulith.workflow.workflows.repository.WorkflowInstanceRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,13 +16,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class WorkflowMonitorService {
 
-    private final WorkflowInstanceRepository workflowInstanceRepository;
     private final FileReceiptRepository fileReceiptRepository;
-
-    @Transactional(readOnly = true)
-    public List<WorkflowInstance> listInstances() {
-        return workflowInstanceRepository.findAll();
-    }
 
     @Transactional(readOnly = true)
     public List<FileReceipt> listFiles() {
@@ -45,11 +37,6 @@ public class WorkflowMonitorService {
     @Transactional(readOnly = true)
     public FileReceipt findFile(Long id) {
         return fileReceiptRepository.findById(id).orElseThrow();
-    }
-
-    @Transactional(readOnly = true)
-    public WorkflowInstance findInstance(Long id) {
-        return workflowInstanceRepository.findById(id).orElseThrow();
     }
 
     private WorkflowStatusSummary summarize(String workflow, List<FileReceipt> receipts) {

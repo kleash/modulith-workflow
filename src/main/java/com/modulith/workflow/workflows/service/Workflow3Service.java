@@ -3,14 +3,13 @@ package com.modulith.workflow.workflows.service;
 import com.modulith.workflow.alerts.domain.AlertSeverity;
 import com.modulith.workflow.alerts.service.AlertService;
 import com.modulith.workflow.fide.FideApiClient;
-import com.modulith.workflow.kafka.KafkaAdapter;
 import com.modulith.workflow.sdw.SdwClient;
 import com.modulith.workflow.storage.StorageService;
 import com.modulith.workflow.trade.domain.TradeRecord;
 import com.modulith.workflow.trade.domain.TradeStatus;
 import com.modulith.workflow.trade.domain.TradeType;
 import com.modulith.workflow.trade.service.TradeService;
-import com.modulith.workflow.workflows.config.WorkflowProperties;
+import com.modulith.workflow.trade.repository.TradeRecordRepository;
 import com.modulith.workflow.workflows.domain.FileReceipt;
 import com.modulith.workflow.workflows.domain.FileStatus;
 import com.modulith.workflow.workflows.repository.FileReceiptRepository;
@@ -21,8 +20,6 @@ import org.springframework.stereotype.Service;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -33,15 +30,13 @@ public class Workflow3Service {
     private static final Logger log = LoggerFactory.getLogger(Workflow3Service.class);
     private final FileReceiptRepository fileReceiptRepository;
     private final TradeService tradeService;
-    private final KafkaAdapter kafkaAdapter;
+    private final TradeRecordRepository tradeRecordRepository;
     private final SdwClient sdwClient;
     private final FideApiClient fideApiClient;
-    private final WorkflowLauncher workflowLauncher;
     private final AlertService alertService;
     private final StorageService storageService;
-    private final WorkflowProperties workflowProperties;
 
-    public Map<String, Object> processTrades(Long fileId, String localPath, String processInstanceId) {
+    public List<TradeRecord> parseAndPrepare(Long fileId, String localPath) {
         FileReceipt receipt = fileReceiptRepository.findById(fileId)
                 .orElseThrow(() -> new IllegalArgumentException("File receipt not found " + fileId));
         ensureArchived(receipt, localPath);
@@ -53,18 +48,13 @@ public class Workflow3Service {
             List<TradeRecord> records = new ArrayList<>();
             for (TradeLine line : trades) {
                 TradeRecord record = tradeService.createTradeRecord(line.tradeId, line.typeCode, line.payload, receipt);
-                kafkaAdapter.sendTrade(record, receipt.getId());
                 records.add(record);
             }
 
-            receipt.setStatus(FileStatus.ACK_PENDING);
             receipt.setRecordsProcessed(trades.size());
             fileReceiptRepository.save(receipt);
-
-            List<TradeRecord> acked = waitForAcks(receipt, records, processInstanceId);
-            Map<String, Object> ackPayload = buildAckPayload(receipt, acked);
-            log.info("Workflow3 processed {} trades for file {}", trades.size(), receipt.getFileName());
-            return ackPayload;
+            log.info("Workflow3 parsed {} trades for file {}", trades.size(), receipt.getFileName());
+            return records;
         } catch (Exception e) {
             receipt.setStatus(FileStatus.FAILED);
             receipt.setError(e.getMessage());
@@ -75,12 +65,21 @@ public class Workflow3Service {
                     "Workflow3 failed for " + receipt.getFileName() + ": " + e.getMessage(),
                     receipt.getCorrelationId(),
                     "workflow3");
-            workflowLauncher.markFailed(processInstanceId);
             throw new IllegalStateException("Failed processing workflow3 trades", e);
         }
     }
 
-    public void sendAckToFide(Long fileId, Map<String, Object> ackPayload, String processInstanceId) {
+    public Map<String, Object> buildAckPayload(Long fileId) {
+        FileReceipt receipt = fileReceiptRepository.findById(fileId)
+                .orElseThrow(() -> new IllegalArgumentException("File receipt not found " + fileId));
+        List<TradeRecord> acked = tradeRecordRepository.findByFileReceipt_Id(fileId)
+                .stream()
+                .filter(record -> TradeStatus.ACKED.equals(record.getStatus()))
+                .collect(Collectors.toList());
+        return buildAckPayload(receipt, acked);
+    }
+
+    public void sendAckToFide(Long fileId, Map<String, Object> ackPayload) {
         FileReceipt receipt = fileReceiptRepository.findById(fileId)
                 .orElseThrow(() -> new IllegalArgumentException("File receipt not found " + fileId));
         try {
@@ -90,7 +89,6 @@ public class Workflow3Service {
             }
             receipt.setStatus(FileStatus.ACKED);
             fileReceiptRepository.save(receipt);
-            workflowLauncher.markCompleted(processInstanceId);
             log.info("Sent ack to Fide for file {}", fileId);
         } catch (Exception e) {
             receipt.setStatus(FileStatus.FAILED);
@@ -102,7 +100,6 @@ public class Workflow3Service {
                     "Unable to ack Fide for file " + receipt.getFileName(),
                     receipt.getCorrelationId(),
                     "workflow3");
-            workflowLauncher.markFailed(processInstanceId);
             throw new IllegalStateException("Failed to ack Fide", e);
         }
     }
@@ -162,46 +159,6 @@ public class Workflow3Service {
                 .collect(Collectors.toList());
         tradeService.upsertTradeTypes(enriched);
         log.info("Enriched {} missing trade types from SDW", missing.size());
-    }
-
-    private List<TradeRecord> waitForAcks(FileReceipt receipt, List<TradeRecord> records, String processInstanceId) throws InterruptedException {
-        int timeoutSeconds = Optional.ofNullable(workflowProperties.getWorkflow3().getAckTimeoutSeconds()).orElse(20);
-        if (timeoutSeconds <= 0) {
-            records.forEach(record -> tradeService.handleAck(record.getMxCorrelationId(), "ACK", "Ack timeout disabled"));
-            return tradeService.findByTradeIds(records.stream().map(TradeRecord::getTradeId).toList());
-        }
-        Duration timeout = Duration.ofSeconds(timeoutSeconds);
-        Instant deadline = Instant.now().plus(timeout);
-        List<String> correlationIds = records.stream()
-                .map(TradeRecord::getMxCorrelationId)
-                .collect(Collectors.toList());
-
-        while (Instant.now().isBefore(deadline)) {
-            List<TradeRecord> refreshed = tradeService.findByCorrelationIds(correlationIds);
-            if (refreshed.size() == correlationIds.size()
-                    && refreshed.stream().allMatch(r -> TradeStatus.ACKED.equals(r.getStatus()))) {
-                return refreshed;
-            }
-            if (refreshed.stream().anyMatch(r -> TradeStatus.FAILED.equals(r.getStatus()))) {
-                alertService.createAlert(
-                        "WORKFLOW3_ACK_FAILED",
-                        AlertSeverity.CRITICAL,
-                        "MX returned failure ack for file " + receipt.getFileName(),
-                        receipt.getCorrelationId(),
-                        "workflow3");
-                throw new IllegalStateException("One or more trades failed to ack");
-            }
-            Thread.sleep(500);
-        }
-
-        alertService.createAlert(
-                "WORKFLOW3_ACK_TIMEOUT",
-                AlertSeverity.WARNING,
-                "Timed out waiting for MX acks for file " + receipt.getFileName(),
-                receipt.getCorrelationId(),
-                "workflow3");
-        workflowLauncher.markFailed(processInstanceId);
-        throw new IllegalStateException("Timed out waiting for acks");
     }
 
     private Map<String, Object> buildAckPayload(FileReceipt receipt, List<TradeRecord> acked) {
