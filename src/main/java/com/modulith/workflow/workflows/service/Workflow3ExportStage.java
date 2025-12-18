@@ -2,6 +2,7 @@ package com.modulith.workflow.workflows.service;
 
 import com.modulith.workflow.alerts.domain.AlertSeverity;
 import com.modulith.workflow.alerts.service.AlertService;
+import com.modulith.workflow.platform.util.ChecksumService;
 import com.modulith.workflow.sftp.SftpService;
 import com.modulith.workflow.storage.StorageService;
 import com.modulith.workflow.trade.domain.TradeRecord;
@@ -9,6 +10,7 @@ import com.modulith.workflow.trade.domain.TradeStatus;
 import com.modulith.workflow.trade.repository.TradeRecordRepository;
 import com.modulith.workflow.trade.service.TradeService;
 import com.modulith.workflow.workflows.config.WorkflowProperties;
+import com.modulith.workflow.workflows.domain.ArtifactStage;
 import com.modulith.workflow.workflows.domain.FileReceipt;
 import com.modulith.workflow.workflows.domain.FileStatus;
 import com.modulith.workflow.workflows.repository.FileReceiptRepository;
@@ -16,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -39,9 +42,12 @@ public class Workflow3ExportStage {
     private final SftpService sftpService;
     private final AlertService alertService;
     private final StorageService storageService;
+    private final ArtifactService artifactService;
+    private final ChecksumService checksumService;
 
+    @Transactional
     public void tryExport(Long fileId) {
-        FileReceipt receipt = fileReceiptRepository.findById(fileId).orElse(null);
+        FileReceipt receipt = fileReceiptRepository.findByIdForUpdate(fileId).orElse(null);
         if (receipt == null) {
             return;
         }
@@ -94,11 +100,26 @@ public class Workflow3ExportStage {
             String content = buildContent(receipt, toExport);
             Files.writeString(local, content, StandardCharsets.UTF_8);
 
-            sftpService.pushFile(local, workflowProperties.getWorkflow3().getExportRemote(), fileName);
-            storageService.store(local, storageService.buildKey("workflow3/export", fileName));
+            WorkflowProperties.Remote exportRemote = workflowProperties.getWorkflow3().getExportRemote();
+            if (exportRemote == null || exportRemote.getHost() == null || exportRemote.getUser() == null || exportRemote.getPassword() == null) {
+                exportRemote = workflowProperties.getWorkflow3().getRemote();
+            }
+            sftpService.pushFile(local, exportRemote, fileName);
+            String key = storageService.store(local, storageService.buildKey("workflow3/export", fileName));
+            artifactService.indexStoredArtifact(
+                    receipt,
+                    ArtifactStage.EXPORT,
+                    receipt.getAttempt(),
+                    key,
+                    checksumService.sha256(local),
+                    Optional.ofNullable(Files.probeContentType(local)).orElse("text/plain"),
+                    Files.size(local),
+                    false);
 
             tradeService.markExported(toExport, fileName);
-            receipt.setRecordsExported(Optional.ofNullable(receipt.getRecordsExported()).orElse(0) + toExport.size());
+            int exportedCount = (int) tradeRecordRepository.countByFileReceipt_IdAndStatusIn(
+                    receipt.getId(), List.of(TradeStatus.EXPORTED));
+            receipt.setRecordsExported(exportedCount);
             receipt.setExportFileName(fileName);
             receipt.setExportCorrelationId(fileName);
             receipt.setExportedAt(Instant.now());

@@ -37,6 +37,8 @@ class Workflow3TypeRequestServiceTest {
     private AlertService alertService;
     @Mock
     private SdwKafkaProducer sdwKafkaProducer;
+    @Mock
+    private ArtifactService artifactService;
 
     private Workflow3TypeRequestService service;
     private WorkflowProperties properties;
@@ -45,7 +47,7 @@ class Workflow3TypeRequestServiceTest {
     void setup() {
         properties = new WorkflowProperties();
         properties.getWorkflow3().setTypeRequestTimeoutSeconds(5);
-        service = new Workflow3TypeRequestService(tradeTypeRequestRepository, tradeService, alertService, properties, sdwKafkaProducer);
+        service = new Workflow3TypeRequestService(tradeTypeRequestRepository, tradeService, alertService, properties, sdwKafkaProducer, artifactService);
     }
 
     @Test

@@ -49,9 +49,27 @@ class Workflow3OrchestratorTest {
 
         orchestrator.runOnce();
 
-        verify(fileStorageStage).store(receipt, tmp, "workflow3/raw");
+        verify(fileStorageStage).store(receipt, tmp, "workflow3/archive");
         verify(workflow3Service).parseAndPrepare(receipt.getId(), tmp.toString());
         verify(workflow3SendStage).sendTrades(receipt.getId());
+        Files.deleteIfExists(tmp);
+    }
+
+    @Test
+    void pausedReceiptSkipsProcessing() throws Exception {
+        Path tmp = Files.createTempFile("w3-orch", ".csv");
+        FileReceipt receipt = FileReceipt.builder()
+                .id(4L)
+                .fileName("paused.csv")
+                .status(FileStatus.STORED)
+                .paused(true)
+                .build();
+        when(filePoller.poll(any())).thenReturn(Optional.of(tmp));
+        when(ingestionService.ingestWorkflow3(tmp)).thenReturn(receipt);
+
+        orchestrator.runOnce();
+
+        verifyNoInteractions(workflow3Service, workflow3SendStage);
         Files.deleteIfExists(tmp);
     }
 }

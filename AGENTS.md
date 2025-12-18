@@ -47,6 +47,8 @@ All AI agents **MUST treat `docs/system-playbook.md` as authoritative**.
 
 If the documentation is not updated, the change is considered **incomplete**, even if the code compiles.
 
+### IGNORE docs/resiliency-implementation folder completely. DO NOT READ docs/resiliency-implementation folder and files inside it.
+
 ---
 
 ## 🔁 Mandatory Documentation Discipline

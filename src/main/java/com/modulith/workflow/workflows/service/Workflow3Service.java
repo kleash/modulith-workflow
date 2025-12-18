@@ -1,10 +1,12 @@
 package com.modulith.workflow.workflows.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.modulith.workflow.alerts.domain.AlertSeverity;
 import com.modulith.workflow.alerts.service.AlertService;
 import com.modulith.workflow.storage.StorageService;
 import com.modulith.workflow.trade.domain.TradeRecord;
 import com.modulith.workflow.trade.service.TradeService;
+import com.modulith.workflow.workflows.domain.ArtifactStage;
 import com.modulith.workflow.workflows.domain.FileReceipt;
 import com.modulith.workflow.workflows.domain.FileStatus;
 import com.modulith.workflow.workflows.repository.FileReceiptRepository;
@@ -28,6 +30,8 @@ public class Workflow3Service {
     private final AlertService alertService;
     private final StorageService storageService;
     private final Workflow3TypeRequestService typeRequestService;
+    private final ArtifactService artifactService;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public List<TradeRecord> parseAndPrepare(Long fileId, String localPath) {
         FileReceipt receipt = fileReceiptRepository.findById(fileId)
@@ -51,11 +55,13 @@ public class Workflow3Service {
             receipt.setRecordsProcessed(trades.size());
             receipt.setStatus(FileStatus.TRADES_READY);
             fileReceiptRepository.save(receipt);
+            storeParsedSnapshot(receipt, trades);
             log.info("Workflow3 parsed {} trades for file {}", trades.size(), receipt.getFileName());
             return records;
         } catch (Exception e) {
             receipt.setStatus(FileStatus.FAILED);
             receipt.setError(e.getMessage());
+            receipt.setLastError(e.getMessage());
             fileReceiptRepository.save(receipt);
             alertService.createAlert(
                     "WORKFLOW3_PROCESS_FAIL",
@@ -101,10 +107,61 @@ public class Workflow3Service {
         if (receipt.getS3Key() != null) {
             return;
         }
-        String key = storageService.store(Path.of(localPath),
-                storageService.buildKey("workflow3/raw", receipt.getFileName()));
-        receipt.setS3Key(key);
-        receipt.setStatus(FileStatus.STORED);
+        try {
+            Path path = Path.of(localPath);
+            String key = storageService.store(path,
+                    storageService.buildKey("workflow3/archive", receipt.getFileName()));
+            receipt.setS3Key(key);
+            receipt.setStatus(FileStatus.STORED);
+            String contentType = Optional.ofNullable(Files.probeContentType(path))
+                    .orElse("application/octet-stream");
+            long size = Files.size(path);
+            artifactService.indexStoredArtifact(
+                    receipt,
+                    ArtifactStage.RAW,
+                    receipt.getAttempt(),
+                    key,
+                    receipt.getChecksum(),
+                    contentType,
+                    size,
+                    false);
+            artifactService.indexStoredArtifact(
+                    receipt,
+                    ArtifactStage.ARCHIVE,
+                    receipt.getAttempt(),
+                    key,
+                    receipt.getChecksum(),
+                    contentType,
+                    size,
+                    false);
+        } catch (Exception e) {
+            log.warn("Failed to index archive artifact for file {}", receipt.getId(), e);
+        }
+    }
+
+    private void storeParsedSnapshot(FileReceipt receipt, List<TradeLine> trades) {
+        try {
+            Map<String, Object> payload = Map.of(
+                    "fileId", receipt.getId(),
+                    "fileName", receipt.getFileName(),
+                    "count", trades.size(),
+                    "trades", trades.stream().map(line -> Map.of(
+                            "tradeId", line.tradeId(),
+                            "typeCode", line.typeCode(),
+                            "payload", line.payload())).toList()
+            );
+            byte[] data = objectMapper.writeValueAsBytes(payload);
+            artifactService.storeArtifactBytes(
+                    receipt,
+                    ArtifactStage.PARSED,
+                    data,
+                    "workflow3/parsed",
+                    receipt.getFileName() + ".parsed.json",
+                    "application/json",
+                    false);
+        } catch (Exception e) {
+            log.warn("Failed to store parsed snapshot for file {}", receipt.getId(), e);
+        }
     }
 
     private record TradeLine(String tradeId, String typeCode, String payload) {

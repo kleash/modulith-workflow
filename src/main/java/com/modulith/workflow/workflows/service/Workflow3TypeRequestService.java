@@ -1,5 +1,6 @@
 package com.modulith.workflow.workflows.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.modulith.workflow.alerts.domain.AlertSeverity;
 import com.modulith.workflow.alerts.service.AlertService;
 import com.modulith.workflow.kafka.SdwKafkaProducer;
@@ -9,6 +10,7 @@ import com.modulith.workflow.trade.domain.TradeTypeRequestStatus;
 import com.modulith.workflow.trade.repository.TradeTypeRequestRepository;
 import com.modulith.workflow.trade.service.TradeService;
 import com.modulith.workflow.workflows.config.WorkflowProperties;
+import com.modulith.workflow.workflows.domain.ArtifactStage;
 import com.modulith.workflow.workflows.domain.FileReceipt;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -29,6 +31,8 @@ public class Workflow3TypeRequestService {
     private final AlertService alertService;
     private final WorkflowProperties workflowProperties;
     private final SdwKafkaProducer sdwKafkaProducer;
+    private final ArtifactService artifactService;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Transactional
     public Map<String, String> requestMissingTypes(Set<String> missing, FileReceipt receipt) {
@@ -52,6 +56,7 @@ public class Workflow3TypeRequestService {
             sdwKafkaProducer.sendTypeRequest(code, request.getRequestId(), receipt);
             requests.put(code, request.getRequestId());
         }
+        storeTypeRequestArtifact(receipt, requests);
         log.info("Requested {} missing trade types from SDW for file {}", missing.size(), receipt.getId());
         return requests;
     }
@@ -132,6 +137,31 @@ public class Workflow3TypeRequestService {
 
     private boolean isOk(String status) {
         return status != null && ("OK".equalsIgnoreCase(status) || "ACK".equalsIgnoreCase(status));
+    }
+
+    private void storeTypeRequestArtifact(FileReceipt receipt, Map<String, String> requests) {
+        if (requests.isEmpty()) {
+            return;
+        }
+        try {
+            Map<String, Object> payload = Map.of(
+                    "fileId", receipt.getId(),
+                    "requests", requests.entrySet().stream()
+                            .map(entry -> Map.of("typeCode", entry.getKey(), "requestId", entry.getValue()))
+                            .toList()
+            );
+            byte[] data = objectMapper.writeValueAsBytes(payload);
+            artifactService.storeArtifactBytes(
+                    receipt,
+                    ArtifactStage.TYPE_REQUESTS,
+                    data,
+                    "workflow3/type-requests",
+                    receipt.getFileName() + ".type-requests.json",
+                    "application/json",
+                    false);
+        } catch (Exception e) {
+            log.warn("Failed to store type request artifact for file {}", receipt.getId(), e);
+        }
     }
 
     public record TypeResponse(String requestId, String typeCode, String status, String message, String description) {

@@ -9,9 +9,18 @@ rm -f "$LOG_DIR/backend.pid" "$LOG_DIR/frontend.pid"
 
 # local-friendly defaults to avoid external dependencies
 export SPRING_PROFILES_ACTIVE="${SPRING_PROFILES_ACTIVE:-dev}"
+export JWT_SECRET="${JWT_SECRET:-dev-secret-key-1234567890-abcdef123456}"
+if [ "${#JWT_SECRET}" -lt 32 ]; then
+  echo "[start] JWT_SECRET is too short; using dev default (32+ chars)."
+  export JWT_SECRET="dev-secret-key-1234567890-abcdef123456"
+fi
+export SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_SECRET_KEY="$JWT_SECRET"
 export FIDE_API_URL="${FIDE_API_URL:-noop://fide}"
 export WORKFLOW3_MODE="${WORKFLOW3_MODE:-push}"
 export WORKFLOW3_ACK_TIMEOUT_SECONDS="${WORKFLOW3_ACK_TIMEOUT_SECONDS:-0}"
+export WORKFLOW1_PULL_CRON="${WORKFLOW1_PULL_CRON:-0/5 * * * * *}"
+export WORKFLOW2_PULL_CRON="${WORKFLOW2_PULL_CRON:-0/5 * * * * *}"
+export WORKFLOW3_PULL_CRON="${WORKFLOW3_PULL_CRON:-0/5 * * * * *}"
 DB_USER="${DB_USER:-modulith}"
 DB_PASSWORD="${DB_PASSWORD:-modulith}"
 

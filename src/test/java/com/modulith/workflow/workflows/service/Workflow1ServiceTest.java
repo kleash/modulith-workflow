@@ -1,5 +1,6 @@
 package com.modulith.workflow.workflows.service;
 
+import com.modulith.workflow.platform.util.ChecksumService;
 import com.modulith.workflow.sftp.SftpService;
 import com.modulith.workflow.storage.StorageService;
 import com.modulith.workflow.workflows.config.WorkflowProperties;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
@@ -32,6 +34,10 @@ class Workflow1ServiceTest {
     StorageService storageService;
     @Mock
     SftpService sftpService;
+    @Mock
+    ArtifactService artifactService;
+    @Spy
+    ChecksumService checksumService;
 
     @InjectMocks
     Workflow1Service workflow1Service;

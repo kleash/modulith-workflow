@@ -2,10 +2,368 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Modulith Workflow UI</title>
+    <title>Workflow Control Tower</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; margin: 0; background: #f8fafc; color: #0f172a; }
+        .page { max-width: 1100px; margin: 0 auto; padding: 1.5rem; }
+        .hero { background: #0f172a; color: #e2e8f0; padding: 1.2rem 1.5rem; border-radius: 0.9rem; }
+        h1 { margin: 0; font-size: 1.8rem; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin-top: 1.5rem; }
+        .card { background: #fff; border-radius: 0.8rem; padding: 1rem; border: 1px solid #e2e8f0; }
+        label { display: block; font-size: 0.85rem; color: #475569; margin-bottom: 0.3rem; }
+        input, select, textarea { width: 100%; padding: 0.4rem 0.5rem; border-radius: 0.5rem; border: 1px solid #cbd5e1; box-sizing: border-box; font-family: inherit; }
+        button { padding: 0.45rem 0.8rem; border-radius: 0.6rem; border: none; background: #0f172a; color: #fff; cursor: pointer; font-weight: 600; }
+        button.ghost { background: #e2e8f0; color: #0f172a; border: 1px solid #cbd5e1; }
+        .row { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
+        .pill { display: inline-block; padding: 0.2rem 0.5rem; border-radius: 999px; background: #e2e8f0; font-size: 0.75rem; font-weight: 700; }
+        .pill.ok { background: #dcfce7; color: #15803d; }
+        .pill.bad { background: #fee2e2; color: #b91c1c; }
+        .ops-feed { margin-top: 0.6rem; display: grid; gap: 0.4rem; }
+        .ops-entry { display: grid; grid-template-columns: auto 1fr auto; gap: 0.5rem; align-items: center; background: #f8fafc; padding: 0.4rem 0.6rem; border-radius: 0.5rem; }
+        .state-panel { margin-top: 0.6rem; border: 1px dashed #e2e8f0; border-radius: 0.6rem; padding: 0.6rem; }
+        .status { color: #0ea5e9; font-weight: 600; }
+        ul { list-style: none; padding: 0; margin: 0.5rem 0 0; display: grid; gap: 0.4rem; }
+        @media (max-width: 720px) { .row { flex-direction: column; align-items: stretch; } }
+    </style>
 </head>
 <body>
-<h1>Modulith Workflow UI</h1>
-<p>Placeholder UI. Angular app served from /frontend in development.</p>
+<div class="page">
+    <div class="hero">
+        <h1>Workflow Health + Recovery Ops</h1>
+        <p>Static ops console for tests (Angular served separately).</p>
+    </div>
+
+    <div class="grid">
+        <div class="card">
+            <h2>Ops Target</h2>
+            <div class="row">
+                <div style="flex:1;">
+                    <label>File ID</label>
+                    <input type="number" id="ops-file-id" data-testid="ops-file-id" placeholder="file id">
+                </div>
+                <div style="flex:1;">
+                    <label>Reason</label>
+                    <input id="ops-reason" data-testid="ops-reason" placeholder="why now">
+                </div>
+            </div>
+            <div class="row" style="margin-top:0.6rem;">
+                <label><input type="checkbox" id="ops-dry-run" data-testid="ops-dry-run" checked> Dry-run</label>
+                <label><input type="checkbox" id="ops-force" data-testid="ops-force"> Force</label>
+                <button data-testid="ops-load-file" onclick="loadFileState()">Load file state</button>
+            </div>
+            <div class="state-panel" id="ops-state-panel" data-testid="ops-state-panel"></div>
+        </div>
+
+        <div class="card">
+            <h2>Workflow2 Retry</h2>
+            <label>Replace Artifact ID</label>
+            <input type="number" id="w2-replace-artifact" data-testid="w2-replace-artifact" placeholder="optional">
+            <div class="row" style="margin-top:0.6rem;">
+                <button data-testid="w2-retry-parse" onclick="retryW2Parse()">Retry parse</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Manual ACK</h2>
+            <label>Correlation ID</label>
+            <input id="w3-ack-correlation" data-testid="w3-ack-correlation" placeholder="trade correlation">
+            <label>Status</label>
+            <select id="w3-ack-status" data-testid="w3-ack-status">
+                <option value="ACK">ACK</option>
+                <option value="OK">OK</option>
+                <option value="NACK">NACK</option>
+            </select>
+            <label>Message</label>
+            <input id="w3-ack-message" data-testid="w3-ack-message" placeholder="optional">
+            <label>Reason</label>
+            <input id="w3-ack-reason" data-testid="w3-ack-reason" placeholder="why now">
+            <div class="row" style="margin-top:0.6rem;">
+                <label><input type="checkbox" id="w3-ack-dry-run" data-testid="w3-ack-dry-run"> Dry-run</label>
+                <label><input type="checkbox" id="w3-ack-force" data-testid="w3-ack-force"> Force</label>
+                <button data-testid="w3-manual-ack" onclick="manualAck()">Inject ACK</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Repair Trade Types</h2>
+            <label>Patch Type</label>
+            <select id="w2-repair-patch-type" data-testid="w2-repair-patch-type">
+                <option value="REPLACE">REPLACE</option>
+                <option value="JSON_PATCH">JSON_PATCH</option>
+            </select>
+            <label>Target Code (JSON Patch)</label>
+            <input id="w2-repair-target" data-testid="w2-repair-target" placeholder="EQ">
+            <label>Reason</label>
+            <input id="w2-repair-reason" data-testid="w2-repair-reason" placeholder="why change">
+            <label>Patch JSON</label>
+            <textarea id="w2-repair-patch" data-testid="w2-repair-patch" rows="4">{"code":"EQ","description":"Equity"}</textarea>
+            <div class="row" style="margin-top:0.6rem;">
+                <label><input type="checkbox" id="w2-repair-dry-run" data-testid="w2-repair-dry-run" checked> Dry-run</label>
+                <button data-testid="w2-repair-submit" onclick="repairTradeTypes()">Apply repair</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Artifacts</h2>
+            <label>Workflow</label>
+            <select id="artifact-workflow" data-testid="artifact-workflow">
+                <option value="workflow1">workflow1</option>
+                <option value="workflow2">workflow2</option>
+                <option value="workflow3">workflow3</option>
+            </select>
+            <label>File ID</label>
+            <input type="number" id="artifact-file-id" data-testid="artifact-file-id" placeholder="file id">
+            <label>Stage</label>
+            <select id="artifact-stage" data-testid="artifact-stage">
+                <option value="ARCHIVE">ARCHIVE</option>
+                <option value="RAW">RAW</option>
+                <option value="PARSED">PARSED</option>
+                <option value="EXPORT">EXPORT</option>
+                <option value="ACK">ACK</option>
+            </select>
+            <label>Attempt</label>
+            <input type="number" id="artifact-attempt" data-testid="artifact-attempt" placeholder="optional">
+            <div class="row" style="margin-top:0.6rem;">
+                <button data-testid="artifact-list" onclick="listArtifacts()">List artifacts</button>
+                <button class="ghost" data-testid="artifact-download" onclick="downloadArtifactByStage()">Download by stage</button>
+            </div>
+            <div class="status" id="artifact-status"></div>
+            <ul id="artifact-list"></ul>
+        </div>
+
+        <div class="card">
+            <h2>Audit Trail</h2>
+            <label>File ID</label>
+            <input type="number" id="audit-file-id" data-testid="audit-file-id" placeholder="file id">
+            <label>Action</label>
+            <input id="audit-action" data-testid="audit-action" placeholder="W2_RETRY_PARSE">
+            <label>Correlation ID</label>
+            <input id="audit-correlation" data-testid="audit-correlation" placeholder="corr">
+            <label>Limit</label>
+            <input type="number" id="audit-limit" data-testid="audit-limit" value="50">
+            <div class="row" style="margin-top:0.6rem;">
+                <button data-testid="audit-search" onclick="searchAudit()">Search audit</button>
+            </div>
+            <ul id="audit-list"></ul>
+        </div>
+    </div>
+
+    <div class="card" style="margin-top:1rem;">
+        <h2>Ops Feed</h2>
+        <div id="ops-feed" class="ops-feed" data-testid="ops-feed"></div>
+    </div>
+</div>
+
+<script>
+    function recordOps(action, ok, message) {
+        const feed = document.getElementById('ops-feed');
+        const entry = document.createElement('div');
+        entry.className = 'ops-entry';
+        const pill = document.createElement('span');
+        pill.className = 'pill ' + (ok ? 'ok' : 'bad');
+        pill.textContent = ok ? 'OK' : 'FAIL';
+        const body = document.createElement('div');
+        body.innerHTML = '<div><strong>' + action + '</strong></div><div>' + message + '</div>';
+        const time = document.createElement('span');
+        time.textContent = new Date().toLocaleTimeString();
+        entry.appendChild(pill);
+        entry.appendChild(body);
+        entry.appendChild(time);
+        feed.insertBefore(entry, feed.firstChild);
+    }
+
+    function postJson(url, body, action) {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', url);
+        xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.onload = function () {
+            if (xhr.status >= 200 && xhr.status < 300) {
+                let message = 'ok';
+                try {
+                    const json = JSON.parse(xhr.responseText || '{}');
+                    message = json.message || json.action || 'ok';
+                } catch (e) {
+                    message = 'ok';
+                }
+                recordOps(action, true, message);
+            } else {
+                recordOps(action, false, xhr.responseText || 'error');
+            }
+        };
+        xhr.onerror = function () { recordOps(action, false, 'network error'); };
+        xhr.send(JSON.stringify(body));
+    }
+
+    function loadFileState() {
+        const fileId = document.getElementById('ops-file-id').value;
+        if (!fileId) {
+            recordOps('Load file state', false, 'file id required');
+            return;
+        }
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', '/api/workflows/' + fileId);
+        xhr.onload = function () {
+            if (xhr.status >= 200 && xhr.status < 300) {
+                const data = JSON.parse(xhr.responseText || '{}');
+                const panel = document.getElementById('ops-state-panel');
+                panel.innerHTML = 'Workflow: ' + data.workflow + ' | Status: ' + data.status + ' | Attempt: ' + (data.attempt || 1);
+                recordOps('Load file state', true, 'loaded file ' + fileId);
+            } else {
+                recordOps('Load file state', false, xhr.responseText || 'error');
+            }
+        };
+        xhr.send();
+    }
+
+    function retryW2Parse() {
+        const fileId = document.getElementById('ops-file-id').value;
+        const reason = document.getElementById('ops-reason').value || 'ops';
+        const dryRun = document.getElementById('ops-dry-run').checked;
+        const replaceId = document.getElementById('w2-replace-artifact').value || null;
+        if (!fileId) {
+            recordOps('W2 retry parse', false, 'file id required');
+            return;
+        }
+        postJson('/ops/workflow2/files/' + fileId + '/retry/parse', {
+            replaceArtifactId: replaceId ? Number(replaceId) : null,
+            dryRun: dryRun,
+            reason: reason
+        }, 'W2 retry parse');
+    }
+
+    function manualAck() {
+        const corr = document.getElementById('w3-ack-correlation').value;
+        if (!corr) {
+            recordOps('Manual ACK', false, 'correlation id required');
+            return;
+        }
+        const body = {
+            correlationId: corr,
+            target: 'MUREX',
+            status: document.getElementById('w3-ack-status').value,
+            message: document.getElementById('w3-ack-message').value || null,
+            payload: null,
+            force: document.getElementById('w3-ack-force').checked,
+            dryRun: document.getElementById('w3-ack-dry-run').checked,
+            reason: document.getElementById('w3-ack-reason').value || 'ops'
+        };
+        postJson('/ops/workflow3/acks/manual', body, 'Manual ACK');
+    }
+
+    function repairTradeTypes() {
+        const patch = document.getElementById('w2-repair-patch').value;
+        let parsed;
+        try { parsed = JSON.parse(patch); } catch (e) {
+            recordOps('W2 repair types', false, 'invalid json');
+            return;
+        }
+        const body = {
+            patchType: document.getElementById('w2-repair-patch-type').value,
+            patch: parsed,
+            targetCode: document.getElementById('w2-repair-target').value || null,
+            approval: null,
+            dryRun: document.getElementById('w2-repair-dry-run').checked,
+            reason: document.getElementById('w2-repair-reason').value || 'ops'
+        };
+        postJson('/ops/workflow2/trade-types/repair', body, 'W2 repair types');
+    }
+
+    function listArtifacts() {
+        const workflow = document.getElementById('artifact-workflow').value;
+        const fileId = document.getElementById('artifact-file-id').value;
+        const stage = document.getElementById('artifact-stage').value;
+        if (!fileId) {
+            recordOps('List artifacts', false, 'file id required');
+            return;
+        }
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', '/ops/' + workflow + '/files/' + fileId + '/artifacts?stage=' + stage);
+        xhr.onload = function () {
+            if (xhr.status >= 200 && xhr.status < 300) {
+                const data = JSON.parse(xhr.responseText || '[]');
+                const list = document.getElementById('artifact-list');
+                list.innerHTML = '';
+                data.forEach(function (artifact) {
+                    const li = document.createElement('li');
+                    li.textContent = artifact.stage + ' attempt ' + artifact.attempt;
+                    list.appendChild(li);
+                });
+                document.getElementById('artifact-status').textContent = 'Loaded ' + data.length + ' artifacts';
+                recordOps('List artifacts', true, 'Loaded ' + data.length + ' artifacts');
+            } else {
+                recordOps('List artifacts', false, xhr.responseText || 'error');
+            }
+        };
+        xhr.send();
+    }
+
+    function downloadArtifactByStage() {
+        const workflow = document.getElementById('artifact-workflow').value;
+        const fileId = document.getElementById('artifact-file-id').value;
+        const stage = document.getElementById('artifact-stage').value;
+        const attempt = document.getElementById('artifact-attempt').value;
+        if (!fileId) {
+            recordOps('Download artifact', false, 'file id required');
+            return;
+        }
+        const url = '/ops/' + workflow + '/files/' + fileId + '/artifacts/download?stage=' + stage + (attempt ? '&attempt=' + attempt : '');
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', url);
+        xhr.responseType = 'arraybuffer';
+        xhr.onload = function () {
+            if (xhr.status >= 200 && xhr.status < 300) {
+                let size = 0;
+                const lengthHeader = xhr.getResponseHeader('Content-Length');
+                if (lengthHeader) {
+                    size = Number(lengthHeader) || 0;
+                } else if (xhr.response && typeof xhr.response.byteLength === 'number') {
+                    size = xhr.response.byteLength;
+                }
+                const label = size ? ('Downloaded ' + size + ' bytes') : 'Downloaded';
+                document.getElementById('artifact-status').textContent = label;
+                recordOps('Download artifact', true, label);
+            } else {
+                let message = 'error';
+                try {
+                    message = xhr.responseText || 'error';
+                } catch (e) {
+                    message = 'error';
+                }
+                recordOps('Download artifact', false, message);
+            }
+        };
+        xhr.send();
+    }
+
+    function searchAudit() {
+        const fileId = document.getElementById('audit-file-id').value;
+        const action = document.getElementById('audit-action').value;
+        const correlation = document.getElementById('audit-correlation').value;
+        const limit = document.getElementById('audit-limit').value || 50;
+        let url = '/ops/audit?limit=' + limit;
+        if (fileId) { url += '&fileId=' + fileId; }
+        if (action) { url += '&action=' + encodeURIComponent(action); }
+        if (correlation) { url += '&correlationId=' + encodeURIComponent(correlation); }
+        const xhr = new XMLHttpRequest();
+        xhr.open('GET', url);
+        xhr.onload = function () {
+            if (xhr.status >= 200 && xhr.status < 300) {
+                const data = JSON.parse(xhr.responseText || '[]');
+                const list = document.getElementById('audit-list');
+                list.innerHTML = '';
+                data.forEach(function (audit) {
+                    const li = document.createElement('li');
+                    li.textContent = audit.action + ' - ' + (audit.reason || 'n/a');
+                    list.appendChild(li);
+                });
+                recordOps('Audit search', true, 'Loaded ' + data.length + ' audit entries');
+            } else {
+                recordOps('Audit search', false, xhr.responseText || 'error');
+            }
+        };
+        xhr.send();
+    }
+</script>
 </body>
 </html>

@@ -1,0 +1,2 @@
+ALTER TABLE trade_type
+    ADD COLUMN version BIGINT NOT NULL DEFAULT 0;

@@ -10,3 +10,4 @@ frontend/.angular/
 frontend/node_modules/
 .mvn/wrapper/maven-wrapper.jar
 logs/
+data/

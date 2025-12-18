@@ -22,6 +22,9 @@ spring:
       resourceserver:
         jwt:
           secret-key: test-secret-key
+  task:
+    scheduling:
+      enabled: false
 sdw:
   base-url: noop://sdw
 workflow:

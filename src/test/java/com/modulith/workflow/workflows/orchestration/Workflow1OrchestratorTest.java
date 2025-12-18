@@ -53,7 +53,7 @@ class Workflow1OrchestratorTest {
 
         orchestrator.runOnce();
 
-        verify(fileStorageStage).store(receipt, tmp, "workflow1/raw");
+        verify(fileStorageStage).store(receipt, tmp, "workflow1/archive");
         verify(workflow1Service).transform(receipt, tmp);
         verify(workflow1SendStage).send(eq(receipt), eq(tmp), any());
         Files.deleteIfExists(tmp);

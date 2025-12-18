@@ -7,6 +7,7 @@ import com.modulith.workflow.trade.repository.TradeRecordRepository;
 import com.modulith.workflow.workflows.domain.FileReceipt;
 import com.modulith.workflow.workflows.domain.FileStatus;
 import com.modulith.workflow.workflows.repository.FileReceiptRepository;
+import com.modulith.workflow.workflows.service.ArtifactService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,12 +30,14 @@ class Workflow3SendStageTest {
     private TradeRecordRepository tradeRecordRepository;
     @Mock
     private FileReceiptRepository fileReceiptRepository;
+    @Mock
+    private ArtifactService artifactService;
 
     private Workflow3SendStage sendStage;
 
     @BeforeEach
     void setUp() {
-        sendStage = new Workflow3SendStage(kafkaAdapter, tradeRecordRepository, fileReceiptRepository);
+        sendStage = new Workflow3SendStage(kafkaAdapter, tradeRecordRepository, fileReceiptRepository, artifactService);
     }
 
     @Test

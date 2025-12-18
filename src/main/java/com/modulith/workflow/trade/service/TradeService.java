@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.*;
@@ -23,6 +24,7 @@ public class TradeService {
     private static final Logger log = LoggerFactory.getLogger(TradeService.class);
     private final TradeTypeRepository tradeTypeRepository;
     private final TradeRecordRepository tradeRecordRepository;
+    private final TransactionTemplate transactionTemplate;
 
     @Transactional
     public void upsertTradeTypes(List<TradeType> types) {
@@ -114,6 +116,9 @@ public class TradeService {
     @Transactional
     public void markSentToMurex(String tradeId, String correlationId) {
         tradeRecordRepository.findByTradeId(tradeId).ifPresent(record -> {
+            if (record.getStatus() == TradeStatus.MUREX_ACKED || record.getStatus() == TradeStatus.EXPORTED) {
+                return;
+            }
             record.setStatus(TradeStatus.SENT_MUREX);
             record.setSentAt(Instant.now());
             record.setMxCorrelationId(correlationId);
@@ -121,23 +126,27 @@ public class TradeService {
     }
 
     @Transactional
-    public TradeRecord handleAck(String correlationId, String status, String message) {
-        return tradeRecordRepository.findByMxCorrelationId(correlationId).map(record -> {
-            boolean ack = "ACK".equalsIgnoreCase(status) || "OK".equalsIgnoreCase(status);
-            if (ack) {
-                record.setStatus(TradeStatus.MUREX_ACKED);
-                record.setLastError(null);
-            } else {
-                record.setStatus(TradeStatus.MUREX_FAILED);
-                record.setLastError(message);
-            }
-            record.setStatusMessage(message);
-            record.setAckedAt(Instant.now());
-            if (record.getFileReceipt() != null) {
-                record.getFileReceipt().getId();
-            }
-            return record;
-        }).orElse(null);
+    public AckResult handleAck(String correlationId, String status, String message) {
+        AckResult result = transactionTemplate.execute(txStatus ->
+                tradeRecordRepository.findByMxCorrelationIdForUpdate(correlationId).map(record -> {
+                    if (record.getAckedAt() != null && (record.getStatus() == TradeStatus.MUREX_ACKED
+                            || record.getStatus() == TradeStatus.MUREX_FAILED
+                            || record.getStatus() == TradeStatus.EXPORTED)) {
+                        return new AckResult(record, false);
+                    }
+                    boolean ack = "ACK".equalsIgnoreCase(status) || "OK".equalsIgnoreCase(status);
+                    if (ack) {
+                        record.setStatus(TradeStatus.MUREX_ACKED);
+                        record.setLastError(null);
+                    } else {
+                        record.setStatus(TradeStatus.MUREX_FAILED);
+                        record.setLastError(message);
+                    }
+                    record.setStatusMessage(message);
+                    record.setAckedAt(Instant.now());
+                    return new AckResult(record, true);
+                }).orElse(new AckResult(null, false)));
+        return result != null ? result : new AckResult(null, false);
     }
 
     @Transactional
@@ -183,5 +192,8 @@ public class TradeService {
             record.setStatusMessage(reason);
             record.setLastError(reason);
         });
+    }
+
+    public record AckResult(TradeRecord record, boolean applied) {
     }
 }

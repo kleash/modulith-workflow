@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.modulith.workflow.workflows.orchestration.Workflow3SendStage;
 import com.modulith.workflow.workflows.service.Workflow3TypeRequestService;
+import com.modulith.workflow.workflows.domain.FileReceipt;
+import com.modulith.workflow.workflows.repository.FileReceiptRepository;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,6 +15,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 @Component
 @RequiredArgsConstructor
@@ -23,6 +26,7 @@ public class SdwResponseListener {
     private final KafkaTopicsProperties topicsProperties;
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final Workflow3SendStage workflow3SendStage;
+    private final FileReceiptRepository fileReceiptRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @KafkaListener(topics = "#{@kafkaTopicsProperties.sdwResponses}", groupId = "modulith-workflow-sdw")
@@ -42,7 +46,17 @@ public class SdwResponseListener {
                 responses.add(toResponse(json));
             }
             var fileIds = typeRequestService.handleResponses(responses);
-            fileIds.forEach(workflow3SendStage::sendTrades);
+            for (Long fileId : fileIds) {
+                Optional<FileReceipt> receipt = fileReceiptRepository.findById(fileId);
+                if (receipt.isEmpty()) {
+                    continue;
+                }
+                if (receipt.get().isPaused() || receipt.get().isIgnored() || receipt.get().isForceComplete()) {
+                    log.info("Skipping send for workflow3 file {} due to state flags", fileId);
+                    continue;
+                }
+                workflow3SendStage.sendTrades(fileId);
+            }
             log.info("Processed {} SDW responses impacting files {}", responses.size(), fileIds);
         } catch (Exception e) {
             log.error("Failed to process SDW response {}", message, e);

@@ -1,6 +1,7 @@
 package com.modulith.workflow.workflows.service;
 
 import com.modulith.workflow.alerts.service.AlertService;
+import com.modulith.workflow.platform.util.ChecksumService;
 import com.modulith.workflow.sftp.SftpService;
 import com.modulith.workflow.storage.StorageService;
 import com.modulith.workflow.trade.domain.TradeRecord;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.nio.file.Path;
@@ -44,6 +46,10 @@ class Workflow3ExportStageTest {
     private AlertService alertService;
     @Mock
     private StorageService storageService;
+    @Mock
+    private ArtifactService artifactService;
+    @Spy
+    private ChecksumService checksumService;
 
     private Workflow3ExportStage exportStage;
     private WorkflowProperties.Workflow3Config workflow3Config;
@@ -58,7 +64,7 @@ class Workflow3ExportStageTest {
         remote.setPath("/export");
         workflow3Config.setExportRemote(remote);
         when(workflowProperties.getWorkflow3()).thenReturn(workflow3Config);
-        exportStage = new Workflow3ExportStage(fileReceiptRepository, tradeRecordRepository, tradeService, workflowProperties, sftpService, alertService, storageService);
+        exportStage = new Workflow3ExportStage(fileReceiptRepository, tradeRecordRepository, tradeService, workflowProperties, sftpService, alertService, storageService, artifactService, checksumService);
     }
 
     @Test
@@ -71,7 +77,7 @@ class Workflow3ExportStageTest {
                 .build();
         TradeRecord acked1 = TradeRecord.builder().tradeId("T1").status(TradeStatus.MUREX_ACKED).ackedAt(Instant.now()).build();
         TradeRecord acked2 = TradeRecord.builder().tradeId("T2").status(TradeStatus.MUREX_ACKED).ackedAt(Instant.now()).build();
-        when(fileReceiptRepository.findById(1L)).thenReturn(Optional.of(receipt));
+        when(fileReceiptRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(receipt));
         when(tradeRecordRepository.findByFileReceipt_IdAndStatusIn(eq(1L), any())).thenReturn(List.of(acked1, acked2));
         when(tradeRecordRepository.countByFileReceipt_IdAndStatusIn(eq(1L), any())).thenReturn(2L);
         doAnswer(invocation -> {

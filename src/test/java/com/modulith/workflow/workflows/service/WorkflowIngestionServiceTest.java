@@ -26,6 +26,8 @@ class WorkflowIngestionServiceTest {
     private FileReceiptRepository fileReceiptRepository;
     @Mock
     private StorageService storageService;
+    @Mock
+    private ArtifactService artifactService;
 
     private final ChecksumService checksumService = new ChecksumService();
 
@@ -34,7 +36,7 @@ class WorkflowIngestionServiceTest {
 
     @BeforeEach
     void setUp() {
-        ingestionService = new WorkflowIngestionService(fileReceiptRepository, checksumService, storageService);
+        ingestionService = new WorkflowIngestionService(fileReceiptRepository, checksumService, storageService, artifactService);
     }
 
     @Test
@@ -42,8 +44,8 @@ class WorkflowIngestionServiceTest {
         Path tmp = Files.createTempFile("ingest-w2", ".txt");
         Files.writeString(tmp, "data");
         when(fileReceiptRepository.findByChecksum(any())).thenReturn(Optional.empty());
-        when(storageService.buildKey(any(), any())).thenReturn("workflow2/raw/file");
-        when(storageService.store(any(), any())).thenReturn("workflow2/raw/file");
+        when(storageService.buildKey(any(), any())).thenReturn("workflow2/archive/file");
+        when(storageService.store(any(), any())).thenReturn("workflow2/archive/file");
         when(fileReceiptRepository.save(any())).thenAnswer(invocation -> {
             FileReceipt receipt = invocation.getArgument(0);
             if (receipt.getId() == null) {
@@ -54,16 +56,16 @@ class WorkflowIngestionServiceTest {
 
         FileReceipt receipt = ingestionService.ingestWorkflow2(tmp);
 
-        assertThat(receipt.getS3Key()).isEqualTo("workflow2/raw/file");
+        assertThat(receipt.getS3Key()).isEqualTo("workflow2/archive/file");
         assertThat(receipt.getStatus()).isEqualTo(com.modulith.workflow.workflows.domain.FileStatus.STORED);
-        verify(storageService).store(any(), contains("workflow2/raw"));
+        verify(storageService).store(any(), contains("workflow2/archive"));
     }
 
     @Test
     void duplicateChecksumShortCircuits() throws Exception {
         Path tmp = Files.createTempFile("ingest-dupe", ".txt");
         Files.writeString(tmp, "data2");
-        FileReceipt existing = FileReceipt.builder().id(10L).checksum("abc").build();
+        FileReceipt existing = FileReceipt.builder().id(10L).checksum("abc").s3Key("workflow3/archive/file").build();
         when(fileReceiptRepository.findByChecksum(any())).thenReturn(Optional.of(existing));
 
         FileReceipt returned = ingestionService.ingestWorkflow3(tmp);

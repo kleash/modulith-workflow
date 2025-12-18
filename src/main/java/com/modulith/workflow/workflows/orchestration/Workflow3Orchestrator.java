@@ -40,7 +40,12 @@ public class Workflow3Orchestrator {
         try {
             FileReceipt receipt = ingestionService.ingestWorkflow3(file);
             if (!FileStatus.STORED.equals(receipt.getStatus())) {
-                fileStorageStage.store(receipt, file, "workflow3/raw");
+                fileStorageStage.store(receipt, file, "workflow3/archive");
+            }
+            if (receipt.isPaused() || receipt.isIgnored() || receipt.isForceComplete()) {
+                log.info("Skipping workflow3 file {} due to state flags paused={}, ignored={}, forceComplete={}",
+                        receipt.getId(), receipt.isPaused(), receipt.isIgnored(), receipt.isForceComplete());
+                return;
             }
             if (FileStatus.EXPORTED.equals(receipt.getStatus())) {
                 return;

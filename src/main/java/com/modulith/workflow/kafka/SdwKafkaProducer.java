@@ -26,24 +26,19 @@ public class SdwKafkaProducer {
     @Retryable(maxAttempts = 3, backoff = @Backoff(delay = 500, multiplier = 2))
     public void sendTypeRequest(String typeCode, String requestId, FileReceipt receipt) {
         try {
-            Map<String, Object> payload = new HashMap<>();
-            payload.put("requestId", requestId);
-            payload.put("typeCode", typeCode);
-            payload.put("fileId", receipt.getId());
-            payload.put("correlationId", receipt.getCorrelationId());
-            payload.put("version", 1);
+            Map<String, Object> payload = buildPayload(typeCode, requestId, receipt);
             String body = objectMapper.writeValueAsString(payload);
             kafkaTemplate.send(topicsProperties.getSdwRequests(), typeCode, body).get();
             log.info("Sent SDW type request {} for code {} on topic {}", requestId, typeCode, topicsProperties.getSdwRequests());
         } catch (Exception e) {
-            sendToDlq("sdw-type-request-" + typeCode, requestId, e.getMessage());
+            sendToDlq("sdw-type-request-" + typeCode, buildPayload(typeCode, requestId, receipt), e.getMessage());
             throw new IllegalStateException("Failed to send SDW type request", e);
         }
     }
 
     @Recover
     public void recoverSend(Exception e, String typeCode, String requestId, FileReceipt receipt) {
-        sendToDlq("sdw-type-request-" + typeCode, requestId, e.getMessage());
+        sendToDlq("sdw-type-request-" + typeCode, buildPayload(typeCode, requestId, receipt), e.getMessage());
     }
 
     private void sendToDlq(String key, Object payload, String error) {
@@ -57,5 +52,15 @@ public class SdwKafkaProducer {
         } catch (Exception ex) {
             log.error("Failed to send SDW request to DLQ", ex);
         }
+    }
+
+    private Map<String, Object> buildPayload(String typeCode, String requestId, FileReceipt receipt) {
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("requestId", requestId);
+        payload.put("typeCode", typeCode);
+        payload.put("fileId", receipt.getId());
+        payload.put("correlationId", receipt.getCorrelationId());
+        payload.put("version", 1);
+        return payload;
     }
 }

@@ -9,6 +9,7 @@ import com.modulith.workflow.workflows.config.WorkflowProperties;
 import com.modulith.workflow.workflows.domain.FileReceipt;
 import com.modulith.workflow.workflows.domain.FileStatus;
 import com.modulith.workflow.workflows.repository.FileReceiptRepository;
+import com.modulith.workflow.workflows.service.ArtifactService;
 import com.modulith.workflow.workflows.service.Workflow3ExportStage;
 import com.modulith.workflow.workflows.service.Workflow3TypeRequestService;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +23,7 @@ import java.util.Optional;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -40,13 +42,15 @@ class Workflow3AckCoordinatorTest {
     private Workflow3TypeRequestService typeRequestService;
     @Mock
     private AlertService alertService;
+    @Mock
+    private ArtifactService artifactService;
 
     private Workflow3AckCoordinator coordinator;
 
     @BeforeEach
     void setUp() {
         WorkflowProperties properties = new WorkflowProperties();
-        coordinator = new Workflow3AckCoordinator(tradeService, tradeRecordRepository, fileReceiptRepository, exportStage, typeRequestService, alertService, properties);
+        coordinator = new Workflow3AckCoordinator(tradeService, tradeRecordRepository, fileReceiptRepository, exportStage, typeRequestService, alertService, properties, artifactService);
     }
 
     @Test
@@ -63,7 +67,7 @@ class Workflow3AckCoordinatorTest {
                 .fileReceipt(receipt)
                 .build();
 
-        when(tradeService.handleAck("c1", "ACK", null)).thenReturn(record);
+        when(tradeService.handleAck("c1", "ACK", null)).thenReturn(new TradeService.AckResult(record, true));
         when(fileReceiptRepository.findById(1L)).thenReturn(Optional.of(receipt));
         when(tradeRecordRepository.countByFileReceipt_IdAndStatusIn(eq(1L), any())).thenReturn(1L);
 
@@ -86,12 +90,34 @@ class Workflow3AckCoordinatorTest {
                 .status(TradeStatus.MUREX_FAILED)
                 .fileReceipt(receipt)
                 .build();
-        when(tradeService.handleAck("c2", "NACK", "bad")).thenReturn(record);
+        when(tradeService.handleAck("c2", "NACK", "bad")).thenReturn(new TradeService.AckResult(record, true));
         when(fileReceiptRepository.findById(2L)).thenReturn(Optional.of(receipt));
         when(tradeRecordRepository.countByFileReceipt_IdAndStatusIn(eq(2L), any())).thenReturn(0L);
 
         coordinator.handleAck("c2", "NACK", "bad");
 
         verify(alertService).createAlert(eq("WORKFLOW3_ACK_FAILED"), any(), contains("T-nack"), eq("corr-nack"), any());
+    }
+
+    @Test
+    void handleAckSkipsExportWhenPaused() {
+        FileReceipt receipt = FileReceipt.builder()
+                .id(3L)
+                .recordsProcessed(1)
+                .status(FileStatus.AWAITING_ACKS)
+                .paused(true)
+                .build();
+        TradeRecord record = TradeRecord.builder()
+                .tradeId("T-paused")
+                .status(TradeStatus.MUREX_ACKED)
+                .fileReceipt(receipt)
+                .build();
+        when(tradeService.handleAck("c3", "ACK", null)).thenReturn(new TradeService.AckResult(record, true));
+        when(fileReceiptRepository.findById(3L)).thenReturn(Optional.of(receipt));
+        when(tradeRecordRepository.countByFileReceipt_IdAndStatusIn(eq(3L), any())).thenReturn(1L);
+
+        coordinator.handleAck("c3", "ACK", null);
+
+        verify(exportStage, never()).tryExport(3L);
     }
 }

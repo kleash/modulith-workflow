@@ -32,26 +32,20 @@ public class KafkaAdapter {
     @Retryable(maxAttempts = 3, backoff = @Backoff(delay = 500, multiplier = 2))
     public void sendTrade(TradeRecord record, Long fileId) {
         try {
-            Map<String, Object> message = new HashMap<>();
-            message.put("tradeId", record.getTradeId());
-            message.put("typeCode", record.getTypeCode());
-            message.put("payload", record.getPayload());
-            message.put("fileId", fileId);
-            message.put("correlationId", record.getMxCorrelationId());
-            message.put("version", 1);
+            Map<String, Object> message = buildMessage(record, fileId);
             String body = objectMapper.writeValueAsString(message);
             kafkaTemplate.send(topicsProperties.getTrades(), record.getTradeId(), body).get();
             tradeService.markSentToMurex(record.getTradeId(), record.getMxCorrelationId());
             log.info("Sent trade {} to topic {}", record.getTradeId(), topicsProperties.getTrades());
         } catch (Exception e) {
-            sendToDlq(record.getTradeId(), record.getPayload(), e.getMessage());
+            sendToDlq(record.getTradeId(), buildMessage(record, fileId), e.getMessage());
             throw new IllegalStateException("Unable to send trade", e);
         }
     }
 
     @Recover
     public void recoverSend(Exception e, TradeRecord record, Long fileId) {
-        sendToDlq(record.getTradeId(), record.getPayload(), e.getMessage());
+        sendToDlq(record.getTradeId(), buildMessage(record, fileId), e.getMessage());
     }
 
     @KafkaListener(topics = "#{@kafkaTopicsProperties.acks}", groupId = "modulith-workflow")
@@ -98,5 +92,16 @@ public class KafkaAdapter {
         } catch (Exception ex) {
             log.error("Failed to send to DLQ", ex);
         }
+    }
+
+    private Map<String, Object> buildMessage(TradeRecord record, Long fileId) {
+        Map<String, Object> message = new HashMap<>();
+        message.put("tradeId", record.getTradeId());
+        message.put("typeCode", record.getTypeCode());
+        message.put("payload", record.getPayload());
+        message.put("fileId", fileId);
+        message.put("correlationId", record.getMxCorrelationId());
+        message.put("version", 1);
+        return message;
     }
 }

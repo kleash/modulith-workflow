@@ -32,6 +32,8 @@ class Workflow2ServiceTest {
     private StorageService storageService;
     @Mock
     private AlertService alertService;
+    @Mock
+    private ArtifactService artifactService;
 
     @InjectMocks
     private Workflow2Service workflow2Service;
@@ -46,7 +48,7 @@ class Workflow2ServiceTest {
                 .status(FileStatus.STORED)
                 .recordsProcessed(0)
                 .recordsFailed(0)
-                .s3Key("workflow2/raw/mx.csv")
+                .s3Key("workflow2/archive/mx.csv")
                 .build();
         when(fileReceiptRepository.findById(1L)).thenReturn(Optional.of(receipt));
         when(fileReceiptRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -83,7 +85,7 @@ class Workflow2ServiceTest {
                 .status(FileStatus.STORED)
                 .recordsProcessed(0)
                 .recordsFailed(0)
-                .s3Key("workflow2/raw/mx.csv")
+                .s3Key("workflow2/archive/mx.csv")
                 .correlationId("corr-3")
                 .build();
         when(fileReceiptRepository.findById(3L)).thenReturn(Optional.of(receipt));

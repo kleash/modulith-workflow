@@ -4,6 +4,7 @@ import com.modulith.workflow.storage.StorageService;
 import com.modulith.workflow.workflows.domain.FileReceipt;
 import com.modulith.workflow.workflows.domain.FileStatus;
 import com.modulith.workflow.workflows.repository.FileReceiptRepository;
+import com.modulith.workflow.workflows.service.ArtifactService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -24,6 +25,8 @@ class FileStorageStageTest {
     private StorageService storageService;
     @Mock
     private FileReceiptRepository fileReceiptRepository;
+    @Mock
+    private ArtifactService artifactService;
 
     @InjectMocks
     private FileStorageStage stage;
@@ -34,7 +37,14 @@ class FileStorageStageTest {
         when(storageService.buildKey(any(), any())).thenReturn("prefix/file.txt");
         when(storageService.store(any(), any())).thenReturn("prefix/file.txt");
 
-        String key = stage.store(receipt, Path.of("local"), "prefix");
+        Path tmp = null;
+        try {
+            tmp = java.nio.file.Files.createTempFile("archive", ".txt");
+            java.nio.file.Files.writeString(tmp, "data");
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+        String key = stage.store(receipt, tmp, "prefix");
 
         assertThat(key).isEqualTo("prefix/file.txt");
         assertThat(receipt.getS3Key()).isEqualTo("prefix/file.txt");

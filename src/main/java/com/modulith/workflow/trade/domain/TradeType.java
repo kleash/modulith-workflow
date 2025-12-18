@@ -24,4 +24,7 @@ public class TradeType {
     private String description;
     private String source;
     private Instant receivedAt;
+
+    @Version
+    private Long version;
 }

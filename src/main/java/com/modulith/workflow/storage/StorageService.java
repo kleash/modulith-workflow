@@ -1,6 +1,7 @@
 package com.modulith.workflow.storage;
 
 import io.minio.BucketExistsArgs;
+import io.minio.GetObjectArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
@@ -88,6 +89,28 @@ public class StorageService {
         return prefix + "/" + Instant.now().toEpochMilli() + "-" + fileName;
     }
 
+    public byte[] read(String location) {
+        if (location == null || location.isBlank()) {
+            throw new IllegalArgumentException("Storage location is required");
+        }
+        if (localFallback) {
+            Path path = resolveLocalPath(location);
+            try {
+                return Files.readAllBytes(path);
+            } catch (Exception e) {
+                throw new IllegalStateException("Failed to read local object " + path, e);
+            }
+        }
+        try (InputStream in = client.getObject(GetObjectArgs.builder()
+                .bucket(properties.getBucket())
+                .object(location)
+                .build())) {
+            return in.readAllBytes();
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to read object from MinIO", e);
+        }
+    }
+
     private String storeLocally(Path path, String key) {
         try {
             Path target = Path.of("data/local-storage", key);
@@ -98,5 +121,17 @@ public class StorageService {
         } catch (Exception e) {
             throw new IllegalStateException("Failed to store file locally", e);
         }
+    }
+
+    private Path resolveLocalPath(String location) {
+        Path direct = Path.of(location);
+        if (Files.exists(direct)) {
+            return direct;
+        }
+        Path fallback = Path.of("data/local-storage", location);
+        if (Files.exists(fallback)) {
+            return fallback;
+        }
+        throw new IllegalStateException("No local artifact for " + location);
     }
 }

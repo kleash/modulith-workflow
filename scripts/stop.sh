@@ -16,6 +16,12 @@ if [ -f "logs/backend.pid" ]; then
   kill "$(cat logs/backend.pid)" 2>/dev/null || true
   rm -f logs/backend.pid
 fi
+if command -v pgrep >/dev/null 2>&1; then
+  BACKEND_PIDS="$(pgrep -f \"ModulithWorkflowApplication\" || true)"
+  if [ -n "$BACKEND_PIDS" ]; then
+    kill $BACKEND_PIDS 2>/dev/null || true
+  fi
+fi
 if [ -f "logs/frontend.pid" ]; then
   kill "$(cat logs/frontend.pid)" 2>/dev/null || true
   rm -f logs/frontend.pid

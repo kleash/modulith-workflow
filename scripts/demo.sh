@@ -14,6 +14,14 @@ fi
 
 ./scripts/seed.sh
 
+SFTP_CONTAINER=""
+if [ -n "$COMPOSE_CMD" ]; then
+  SFTP_CONTAINER="$($COMPOSE_CMD ps -q sftp || true)"
+fi
+if [ -n "$SFTP_CONTAINER" ]; then
+  docker exec "$SFTP_CONTAINER" sh -c "mkdir -p /home/fide/export && chown fide:fide /home/fide/export" >/dev/null 2>&1 || true
+fi
+
 rm -f data/sftp/inbound/mx/workflow2_mx.csv data/sftp/inbound/mx/workflow2_mx.csv.done
 rm -f data/sftp/inbound/sdw/workflow1_sdw.txt data/sftp/inbound/sdw/workflow1_sdw.txt.done
 rm -f data/sftp/inbound/fide/workflow3_fide.csv data/sftp/inbound/fide/workflow3_fide.csv.done

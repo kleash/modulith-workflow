@@ -44,7 +44,7 @@ public class Workflow1Orchestrator {
             FileReceipt receipt = ingestionService.ingestWorkflow1(file);
 
             if (!FileStatus.STORED.equals(receipt.getStatus())) {
-                fileStorageStage.store(receipt, file, "workflow1/raw");
+                fileStorageStage.store(receipt, file, "workflow1/archive");
             }
 
             Path transformedPath = file;

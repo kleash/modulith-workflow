@@ -47,7 +47,7 @@ class Workflow2OrchestratorTest {
 
         orchestrator.runOnce();
 
-        verify(fileStorageStage).store(receipt, tmp, "workflow2/raw");
+        verify(fileStorageStage).store(receipt, tmp, "workflow2/archive");
         verify(workflow2Service).parseAndUpsert(receipt.getId(), tmp.toString());
         Files.deleteIfExists(tmp);
     }

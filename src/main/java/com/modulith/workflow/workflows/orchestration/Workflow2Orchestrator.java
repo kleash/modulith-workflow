@@ -39,7 +39,7 @@ public class Workflow2Orchestrator {
         try {
             FileReceipt receipt = ingestionService.ingestWorkflow2(file);
             if (!FileStatus.STORED.equals(receipt.getStatus())) {
-                fileStorageStage.store(receipt, file, "workflow2/raw");
+                fileStorageStage.store(receipt, file, "workflow2/archive");
             }
             if (!FileStatus.PARSED.equals(receipt.getStatus())) {
                 workflow2Service.parseAndUpsert(receipt.getId(), file.toString());

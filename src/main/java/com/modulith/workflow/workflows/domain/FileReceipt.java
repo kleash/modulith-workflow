@@ -54,6 +54,35 @@ public class FileReceipt {
     private String exportCorrelationId;
     private String exportError;
 
+    private String stage;
+    @Builder.Default
+    private Integer attempt = 1;
+    @Builder.Default
+    private boolean paused = false;
+    @Builder.Default
+    private boolean ignored = false;
+    @Builder.Default
+    private boolean forceComplete = false;
+    @Column(name = "last_error")
+    private String lastError;
+    private Instant updatedAt;
+
     @Version
     private Long version;
+
+    @PrePersist
+    public void prePersist() {
+        if (stage == null && status != null) {
+            stage = status.name();
+        }
+        updatedAt = Instant.now();
+    }
+
+    @PreUpdate
+    public void preUpdate() {
+        if (status != null) {
+            stage = status.name();
+        }
+        updatedAt = Instant.now();
+    }
 }

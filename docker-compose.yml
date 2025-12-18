@@ -49,7 +49,7 @@ services:
   sftp:
     image: atmoz/sftp:latest
     environment:
-      SFTP_USERS: "sdw:sdw:1001::upload,mx:mx:1002::upload,fide:fide:1003::upload"
+      SFTP_USERS: "sdw:sdw:1001::upload mx:mx:1002::upload fide:fide:1003::upload,export"
     volumes:
       - ./data/sftp/inbound/sdw:/home/sdw/upload
       - ./data/sftp/inbound/mx:/home/mx/upload

@@ -37,13 +37,15 @@ class Workflow3ServiceTest {
     private StorageService storageService;
     @Mock
     private Workflow3TypeRequestService typeRequestService;
+    @Mock
+    private ArtifactService artifactService;
 
     @InjectMocks
     private Workflow3Service workflow3Service;
 
     @BeforeEach
     void setUp() {
-        workflow3Service = new Workflow3Service(fileReceiptRepository, tradeService, alertService, storageService, typeRequestService);
+        workflow3Service = new Workflow3Service(fileReceiptRepository, tradeService, alertService, storageService, typeRequestService, artifactService);
     }
 
     @Test
@@ -54,7 +56,7 @@ class Workflow3ServiceTest {
                 .id(1L)
                 .fileName("trades.csv")
                 .status(FileStatus.STORED)
-                .s3Key("workflow3/raw/trades.csv")
+                .s3Key("workflow3/archive/trades.csv")
                 .correlationId("corr-1")
                 .build();
         when(fileReceiptRepository.findById(1L)).thenReturn(Optional.of(receipt));
@@ -84,7 +86,7 @@ class Workflow3ServiceTest {
                 .id(1L)
                 .fileName("trades.csv")
                 .status(FileStatus.STORED)
-                .s3Key("workflow3/raw/trades.csv")
+                .s3Key("workflow3/archive/trades.csv")
                 .correlationId("corr-1")
                 .build();
         when(fileReceiptRepository.findById(1L)).thenReturn(Optional.of(receipt));

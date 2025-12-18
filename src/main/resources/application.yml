@@ -31,7 +31,7 @@ spring:
     oauth2:
       resourceserver:
         jwt:
-          secret-key: ${JWT_SECRET:dev-secret-key-1234567890}
+          secret-key: ${JWT_SECRET:dev-secret-key-1234567890-abcdef123456}
 
 # Simplified topic config; see docs for schema
 kafka:
